@@ -14,9 +14,9 @@ namespace BarragePlugin;
 public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
-    public override string Author => "淦";                     // 作者名修改
-    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围";
-    public override Version Version => new(2026, 3, 15, 0);   // 版本号按用户要求修改
+    public override string Author => "淦";
+    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、友善/敌对";
+    public override Version Version => new(2026, 3, 15, 1);   // 版本号递增（新增友善功能）
 
     public Barrage(Main game) : base(game)
     {
@@ -40,28 +40,31 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标]");
-            args.Player.SendInfoMessage("目标可以是：玩家名、npc:<ID> 或 怪物ID");
+            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [友善?]");
+            args.Player.SendInfoMessage("目标：玩家名、npc:<ID> 或 怪物ID");
+            args.Player.SendInfoMessage("友善?：friendly/f/true/1（友善，默认） 或 hostile/h/false/0（敌对）");
             return;
         }
 
-        // 解析弹幕ID
+        // ------------------ 参数解析 ------------------
+        // 1. 弹幕ID
         if (!int.TryParse(args.Parameters[0], out int projectileId) || projectileId < 1 || projectileId >= Terraria.ID.ProjectileID.Count)
         {
             args.Player.SendErrorMessage("弹幕ID无效，必须是一个有效的数字！");
             return;
         }
 
-        // 解析速度
-        float speed = 0f;
         int paramIndex = 1;
+
+        // 2. 速度（可选）
+        float speed = 0f;
         if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float speedVal))
         {
             speed = speedVal;
             paramIndex++;
         }
 
-        // 解析数量
+        // 3. 数量（可选）
         int count = 1;
         if (args.Parameters.Count > paramIndex && int.TryParse(args.Parameters[paramIndex], out int countVal) && countVal > 0)
         {
@@ -69,7 +72,7 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析范围
+        // 4. 范围（可选）
         float range = 0f;
         if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float rangeVal))
         {
@@ -77,8 +80,27 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析目标
-        string targetArg = paramIndex < args.Parameters.Count ? args.Parameters[paramIndex] : "";
+        // 5. 目标（可选，可能消耗也可能不消耗参数）
+        string targetArg = "";
+        if (paramIndex < args.Parameters.Count)
+        {
+            targetArg = args.Parameters[paramIndex];
+            paramIndex++; // 消耗目标参数
+        }
+
+        // 6. 友善标志（可选，如果还有剩余参数）
+        bool isFriendly = true; // 默认友善
+        if (paramIndex < args.Parameters.Count)
+        {
+            string friendlyArg = args.Parameters[paramIndex].ToLowerInvariant();
+            if (friendlyArg == "hostile" || friendlyArg == "h" || friendlyArg == "false" || friendlyArg == "0")
+                isFriendly = false;
+            else
+                isFriendly = true; // friendly/f/true/1 或其他都视为友善
+            paramIndex++;
+        }
+
+        // ------------------ 确定中心点 ------------------
         Vector2 center;
         int owner = args.Player.Index;
 
@@ -133,18 +155,20 @@ public class Barrage : TerrariaPlugin
             owner = targetPlayer.Index;
         }
 
-        // 生成弹幕
+        // ------------------ 生成弹幕 ------------------
         int successCount = 0;
         List<int> createdProjectiles = new List<int>();
         Random rand = Random.Shared;
 
         for (int i = 0; i < count; i++)
         {
+            // 随机位置偏移
             float angle = (float)(rand.NextDouble() * Math.PI * 2);
             float offsetX = (float)(Math.Cos(angle) * range);
             float offsetY = (float)(Math.Sin(angle) * range);
             Vector2 spawnPos = center + new Vector2(offsetX, offsetY);
 
+            // 随机速度方向
             float speedAngle = (float)(rand.NextDouble() * Math.PI * 2);
             Vector2 velocity = new Vector2((float)Math.Cos(speedAngle), (float)Math.Sin(speedAngle)) * speed;
 
@@ -153,24 +177,31 @@ public class Barrage : TerrariaPlugin
                 spawnPos.X, spawnPos.Y,
                 velocity.X, velocity.Y,
                 projectileId,
-                0,      // 伤害
+                0,      // 伤害（可自行修改）
                 0f,     // 击退
                 owner
             );
 
             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
             {
+                // 设置友善/敌对属性
+                Projectile proj = Main.projectile[projIndex];
+                proj.friendly = isFriendly;
+                proj.hostile = !isFriendly; // 非友善则设置为敌对
+
                 successCount++;
                 createdProjectiles.Add(projIndex);
             }
         }
 
-        // 强制同步弹幕数据给所有客户端（解决不显示问题）
+        // 强制同步弹幕数据给所有客户端
         foreach (int projIndex in createdProjectiles)
         {
             NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
         }
 
-        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，速度 {speed}，范围 {range}。");
+        // 发送结果
+        string friendlyText = isFriendly ? "友善" : "敌对";
+        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个{friendlyText}弹幕 [c/55FF55:{projectileId}]，速度 {speed}，范围 {range}。");
     }
 }
