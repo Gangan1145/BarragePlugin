@@ -15,8 +15,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、XY偏移、伤害";
-    public override Version Version => new(2026, 3, 15, 4);   // 新增 XY 偏移功能
+    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、XY偏移、伤害、范围伤害";
+    public override Version Version => new(2026, 3, 15, 5);   // 版本号不变
 
     public Barrage(Main game) : base(game)
     {
@@ -40,10 +40,12 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [X偏移] [Y偏移] [伤害]");
+            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径]");
             args.Player.SendInfoMessage("目标：玩家名、self/me（自己）、npc:<ID> 或 怪物ID");
             args.Player.SendInfoMessage("X/Y偏移：浮点数，相对于目标中心的偏移量（默认0）");
-            args.Player.SendInfoMessage("伤害：整数，默认0（若指定伤害必须同时指定目标及偏移占位）");
+            args.Player.SendInfoMessage("伤害：弹幕本身造成的伤害（整数，默认0）");
+            args.Player.SendInfoMessage("范围伤害：弹幕周围造成的额外范围伤害（整数，默认0表示无范围伤害）");
+            args.Player.SendInfoMessage("伤害半径：范围伤害的作用半径（浮点数，默认0；若范围伤害>0则必须指定半径）");
             return;
         }
 
@@ -113,6 +115,22 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
+        // 9. 范围伤害（可选）
+        int areaDamage = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int areaDamageVal) && areaDamageVal >= 0)
+        {
+            areaDamage = areaDamageVal;
+            paramIndex++;
+        }
+
+        // 10. 伤害半径（可选，若范围伤害>0且未提供半径，则默认0，不触发范围伤害）
+        float damageRadius = 0f;
+        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float damageRadiusVal))
+        {
+            damageRadius = damageRadiusVal;
+            paramIndex++;
+        }
+
         // ------------------ 确定中心点 ------------------
         Vector2 center;
         int owner = args.Player.Index;
@@ -170,7 +188,7 @@ public class Barrage : TerrariaPlugin
             owner = targetPlayer.Index;
         }
 
-        // ------------------ 生成弹幕 ------------------
+        // ------------------ 生成弹幕并处理范围伤害 ------------------
         int successCount = 0;
         List<int> createdProjectiles = new List<int>();
         Random rand = Random.Shared;
@@ -208,6 +226,37 @@ public class Barrage : TerrariaPlugin
             {
                 successCount++;
                 createdProjectiles.Add(projIndex);
+
+                // --- 范围伤害处理 ---
+                if (areaDamage > 0 && damageRadius > 0)
+                {
+                    // 对周围的玩家造成伤害
+                    foreach (TSPlayer player in TShock.Players)
+                    {
+                        if (player?.Active == true)
+                        {
+                            float dist = Vector2.Distance(player.TPlayer.Center, spawnPos);
+                            if (dist <= damageRadius)
+                            {
+                                player.DamagePlayer(areaDamage); // 直接造成伤害
+                            }
+                        }
+                    }
+
+                    // 对周围的NPC造成伤害
+                    for (int j = 0; j < Main.maxNPCs; j++)
+                    {
+                        NPC npc = Main.npc[j];
+                        if (npc.active && !npc.friendly) // 只伤害敌对怪物（可根据需要调整）
+                        {
+                            float dist = Vector2.Distance(npc.Center, spawnPos);
+                            if (dist <= damageRadius)
+                            {
+                                npc.StrikeNPC(areaDamage, 0f, 0);
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -218,6 +267,7 @@ public class Barrage : TerrariaPlugin
         }
 
         // 发送结果
-        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}，偏移 ({offsetX}, {offsetY})");
+        string areaInfo = (areaDamage > 0 && damageRadius > 0) ? $"，范围伤害 {areaDamage} 半径 {damageRadius}" : "，无范围伤害";
+        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}");
     }
 }
