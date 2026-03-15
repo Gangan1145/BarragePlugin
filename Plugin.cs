@@ -15,8 +15,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、XY偏移、伤害、范围伤害";
-    public override Version Version => new(2026, 3, 15, 5);   // 版本号不变
+    public override string Description => "两个指令：/bp（玩家中心）和 /bn（NPC中心），支持速度、数量、范围、XY偏移、伤害、范围伤害";
+    public override Version Version => new(2026, 3, 15, 6);   // 当前版本 .6，下次修改将改为 .7
 
     public Barrage(Main game) : base(game)
     {
@@ -24,143 +24,65 @@ public class Barrage : TerrariaPlugin
 
     public override void Initialize()
     {
-        Commands.ChatCommands.Add(new Command("barrage.use", BarrageCommand, "barrage", "弹幕"));
+        // 注册玩家中心指令
+        Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
+        {
+            HelpText = "用法：/bp <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名]\n" +
+                       "玩家名默认为自己，可用 self/me 或直接省略。"
+        });
+
+        // 注册NPC中心指令
+        Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
+        {
+            HelpText = "用法：/bn <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID>\n" +
+                       "NPC ID 必须是纯数字，如 2。"
+        });
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageCommand);
+            Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarragePlayerCommand);
+            Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageNpcCommand);
         }
         base.Dispose(disposing);
     }
 
-    private void BarrageCommand(CommandArgs args)
+    // ==================== 玩家中心指令 ====================
+    private void BarragePlayerCommand(CommandArgs args)
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径]");
-            args.Player.SendInfoMessage("目标：玩家名、self/me（自己）、npc:<ID> 或 怪物ID");
-            args.Player.SendInfoMessage("X/Y偏移：浮点数，相对于目标中心的偏移量（默认0）");
-            args.Player.SendInfoMessage("伤害：弹幕本身造成的伤害（整数，默认0）");
-            args.Player.SendInfoMessage("范围伤害：弹幕周围造成的额外范围伤害（整数，默认0表示无范围伤害）");
-            args.Player.SendInfoMessage("伤害半径：范围伤害的作用半径（浮点数，默认0；若范围伤害>0则必须指定半径）");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名]");
             return;
         }
 
-        // ------------------ 参数解析 ------------------
-        // 1. 弹幕ID
-        if (!int.TryParse(args.Parameters[0], out int projectileId) || projectileId < 1 || projectileId >= Terraria.ID.ProjectileID.Count)
-        {
-            args.Player.SendErrorMessage("弹幕ID无效，必须是一个有效的数字！");
+        // 解析通用参数
+        if (!ParseCommonParams(args, out int projectileId, out float speed, out int count, out float range,
+            out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
-        }
 
-        int paramIndex = 1;
-
-        // 2. 速度（可选）
-        float speed = 0f;
-        if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float speedVal))
-        {
-            speed = speedVal;
-            paramIndex++;
-        }
-
-        // 3. 数量（可选）
-        int count = 1;
-        if (args.Parameters.Count > paramIndex && int.TryParse(args.Parameters[paramIndex], out int countVal) && countVal > 0)
-        {
-            count = countVal;
-            paramIndex++;
-        }
-
-        // 4. 范围（可选）
-        float range = 0f;
-        if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float rangeVal))
-        {
-            range = rangeVal;
-            paramIndex++;
-        }
-
-        // 5. 目标（可选，但如果要指定偏移或伤害则必须提供，可用 "self" 表示自己）
+        // 解析玩家目标
         string targetArg = "";
         if (paramIndex < args.Parameters.Count)
         {
             targetArg = args.Parameters[paramIndex];
-            paramIndex++; // 消耗目标参数
-        }
-
-        // 6. X偏移（可选）
-        float offsetX = 0f;
-        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float offsetXVal))
-        {
-            offsetX = offsetXVal;
             paramIndex++;
         }
 
-        // 7. Y偏移（可选）
-        float offsetY = 0f;
-        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float offsetYVal))
-        {
-            offsetY = offsetYVal;
-            paramIndex++;
-        }
-
-        // 8. 伤害（可选）
-        int damage = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int damageVal) && damageVal >= 0)
-        {
-            damage = damageVal;
-            paramIndex++;
-        }
-
-        // 9. 范围伤害（可选）
-        int areaDamage = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int areaDamageVal) && areaDamageVal >= 0)
-        {
-            areaDamage = areaDamageVal;
-            paramIndex++;
-        }
-
-        // 10. 伤害半径（可选，若范围伤害>0且未提供半径，则默认0，不触发范围伤害）
-        float damageRadius = 0f;
-        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float damageRadiusVal))
-        {
-            damageRadius = damageRadiusVal;
-            paramIndex++;
-        }
-
-        // ------------------ 确定中心点 ------------------
+        // 确定中心点和所有者
         Vector2 center;
         int owner = args.Player.Index;
 
-        if (string.IsNullOrEmpty(targetArg) || 
-            targetArg.Equals("self", StringComparison.OrdinalIgnoreCase) || 
+        if (string.IsNullOrEmpty(targetArg) ||
+            targetArg.Equals("self", StringComparison.OrdinalIgnoreCase) ||
             targetArg.Equals("me", StringComparison.OrdinalIgnoreCase))
         {
-            // 以自己为中心
             center = args.Player.TPlayer.Center;
-        }
-        else if (targetArg.StartsWith("npc:", StringComparison.OrdinalIgnoreCase))
-        {
-            // 以指定ID的NPC为中心
-            string npcIdStr = targetArg.Substring(4);
-            if (!int.TryParse(npcIdStr, out int npcId) || npcId < 0 || npcId >= Main.maxNPCs || !Main.npc[npcId].active)
-            {
-                args.Player.SendErrorMessage($"NPC ID {npcIdStr} 无效或不存在。");
-                return;
-            }
-            center = Main.npc[npcId].Center;
-        }
-        else if (int.TryParse(targetArg, out int npcId2) && npcId2 >= 0 && npcId2 < Main.maxNPCs && Main.npc[npcId2].active)
-        {
-            // 直接输入数字作为NPC ID
-            center = Main.npc[npcId2].Center;
         }
         else
         {
-            // 按玩家名解析
             if (!args.Player.HasPermission("barrage.others"))
             {
                 args.Player.SendErrorMessage("您没有权限以其他玩家为中心释放弹幕。");
@@ -188,24 +110,137 @@ public class Barrage : TerrariaPlugin
             owner = targetPlayer.Index;
         }
 
-        // ------------------ 生成弹幕并处理范围伤害 ------------------
+        // 执行弹幕生成
+        ExecuteBarrage(args.Player, center, owner, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius);
+    }
+
+    // ==================== NPC中心指令 ====================
+    private void BarrageNpcCommand(CommandArgs args)
+    {
+        if (args.Parameters.Count < 2) // 至少需要弹幕ID和NPC ID
+        {
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID>");
+            return;
+        }
+
+        // 解析通用参数
+        if (!ParseCommonParams(args, out int projectileId, out float speed, out int count, out float range,
+            out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
+            return;
+
+        // 解析NPC ID（必须存在且为纯数字）
+        if (paramIndex >= args.Parameters.Count)
+        {
+            args.Player.SendErrorMessage("必须指定NPC ID。");
+            return;
+        }
+
+        string npcArg = args.Parameters[paramIndex];
+        if (!int.TryParse(npcArg, out int npcId) || npcId < 0 || npcId >= Main.maxNPCs || !Main.npc[npcId].active)
+        {
+            args.Player.SendErrorMessage($"无效的NPC ID：{npcArg}，必须是一个有效的、存在的NPC数字ID。");
+            return;
+        }
+
+        Vector2 center = Main.npc[npcId].Center;
+
+        // 执行弹幕生成（所有者仍然是指令执行者）
+        ExecuteBarrage(args.Player, center, args.Player.Index, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius);
+    }
+
+    // ==================== 通用参数解析 ====================
+    private bool ParseCommonParams(CommandArgs args, out int projectileId, out float speed, out int count, out float range,
+        out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex)
+    {
+        projectileId = 0; speed = 0f; count = 1; range = 0f;
+        offsetX = 0f; offsetY = 0f; damage = 0; areaDamage = 0; damageRadius = 0f;
+        paramIndex = 1;
+
+        // 弹幕ID
+        if (!int.TryParse(args.Parameters[0], out projectileId) || projectileId < 1 || projectileId >= Terraria.ID.ProjectileID.Count)
+        {
+            args.Player.SendErrorMessage("弹幕ID无效，必须是一个有效的数字！");
+            return false;
+        }
+
+        // 速度
+        if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float speedVal))
+        {
+            speed = speedVal;
+            paramIndex++;
+        }
+
+        // 数量
+        if (args.Parameters.Count > paramIndex && int.TryParse(args.Parameters[paramIndex], out int countVal) && countVal > 0)
+        {
+            count = countVal;
+            paramIndex++;
+        }
+
+        // 范围
+        if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float rangeVal))
+        {
+            range = rangeVal;
+            paramIndex++;
+        }
+
+        // X偏移
+        if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float offsetXVal))
+        {
+            offsetX = offsetXVal;
+            paramIndex++;
+        }
+
+        // Y偏移
+        if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float offsetYVal))
+        {
+            offsetY = offsetYVal;
+            paramIndex++;
+        }
+
+        // 伤害
+        if (args.Parameters.Count > paramIndex && int.TryParse(args.Parameters[paramIndex], out int damageVal) && damageVal >= 0)
+        {
+            damage = damageVal;
+            paramIndex++;
+        }
+
+        // 范围伤害
+        if (args.Parameters.Count > paramIndex && int.TryParse(args.Parameters[paramIndex], out int areaDamageVal) && areaDamageVal >= 0)
+        {
+            areaDamage = areaDamageVal;
+            paramIndex++;
+        }
+
+        // 伤害半径
+        if (args.Parameters.Count > paramIndex && float.TryParse(args.Parameters[paramIndex], out float damageRadiusVal))
+        {
+            damageRadius = damageRadiusVal;
+            paramIndex++;
+        }
+
+        return true;
+    }
+
+    // ==================== 核心弹幕生成与范围伤害 ====================
+    private void ExecuteBarrage(TSPlayer executor, Vector2 center, int owner,
+        int projectileId, float speed, int count, float range,
+        float offsetX, float offsetY, int damage, int areaDamage, float damageRadius)
+    {
         int successCount = 0;
         List<int> createdProjectiles = new List<int>();
         Random rand = Random.Shared;
-
-        // 固定偏移向量
         Vector2 fixedOffset = new Vector2(offsetX, offsetY);
 
         for (int i = 0; i < count; i++)
         {
-            // 随机位置偏移（范围半径内随机角度和距离）
+            // 随机位置偏移
             float angle = (float)(rand.NextDouble() * Math.PI * 2);
             float distance = (float)(rand.NextDouble() * range);
             float randomOffsetX = (float)(Math.Cos(angle) * distance);
             float randomOffsetY = (float)(Math.Sin(angle) * distance);
             Vector2 randomOffset = new Vector2(randomOffsetX, randomOffsetY);
 
-            // 最终生成位置 = 中心 + 固定偏移 + 随机偏移
             Vector2 spawnPos = center + fixedOffset + randomOffset;
 
             // 随机速度方向
@@ -217,8 +252,8 @@ public class Barrage : TerrariaPlugin
                 spawnPos.X, spawnPos.Y,
                 velocity.X, velocity.Y,
                 projectileId,
-                damage,   // 传入伤害值
-                0f,       // 击退
+                damage,
+                0f,
                 owner
             );
 
@@ -227,47 +262,42 @@ public class Barrage : TerrariaPlugin
                 successCount++;
                 createdProjectiles.Add(projIndex);
 
-                // --- 范围伤害处理 ---
+                // 范围伤害
                 if (areaDamage > 0 && damageRadius > 0)
                 {
-                    // 对周围的玩家造成伤害
+                    // 对玩家
                     foreach (TSPlayer player in TShock.Players)
                     {
                         if (player?.Active == true)
                         {
                             float dist = Vector2.Distance(player.TPlayer.Center, spawnPos);
                             if (dist <= damageRadius)
-                            {
-                                player.DamagePlayer(areaDamage); // 直接造成伤害
-                            }
+                                player.DamagePlayer(areaDamage);
                         }
                     }
 
-                    // 对周围的NPC造成伤害
+                    // 对敌对NPC
                     for (int j = 0; j < Main.maxNPCs; j++)
                     {
                         NPC npc = Main.npc[j];
-                        if (npc.active && !npc.friendly) // 只伤害敌对怪物（可根据需要调整）
+                        if (npc.active && !npc.friendly)
                         {
                             float dist = Vector2.Distance(npc.Center, spawnPos);
                             if (dist <= damageRadius)
-                            {
                                 npc.StrikeNPC(areaDamage, 0f, 0);
-                            }
                         }
                     }
                 }
             }
         }
 
-        // 发送弹幕创建包（默认属性）
+        // 同步弹幕
         foreach (int projIndex in createdProjectiles)
         {
             NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
         }
 
-        // 发送结果
         string areaInfo = (areaDamage > 0 && damageRadius > 0) ? $"，范围伤害 {areaDamage} 半径 {damageRadius}" : "，无范围伤害";
-        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}");
+        executor.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}");
     }
 }
