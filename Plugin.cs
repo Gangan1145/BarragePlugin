@@ -15,8 +15,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、伤害";
-    public override Version Version => new(2026, 3, 15, 3);   // 移除友善功能
+    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、XY偏移、伤害";
+    public override Version Version => new(2026, 3, 15, 4);   // 新增 XY 偏移功能
 
     public Barrage(Main game) : base(game)
     {
@@ -40,9 +40,10 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [伤害]");
+            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [X偏移] [Y偏移] [伤害]");
             args.Player.SendInfoMessage("目标：玩家名、self/me（自己）、npc:<ID> 或 怪物ID");
-            args.Player.SendInfoMessage("伤害：整数，默认0（若指定伤害必须同时指定目标）");
+            args.Player.SendInfoMessage("X/Y偏移：浮点数，相对于目标中心的偏移量（默认0）");
+            args.Player.SendInfoMessage("伤害：整数，默认0（若指定伤害必须同时指定目标及偏移占位）");
             return;
         }
 
@@ -80,7 +81,7 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 5. 目标（可选，但如果要指定伤害则必须提供，可用 "self" 表示自己）
+        // 5. 目标（可选，但如果要指定偏移或伤害则必须提供，可用 "self" 表示自己）
         string targetArg = "";
         if (paramIndex < args.Parameters.Count)
         {
@@ -88,7 +89,23 @@ public class Barrage : TerrariaPlugin
             paramIndex++; // 消耗目标参数
         }
 
-        // 6. 伤害（可选，必须在目标之后）
+        // 6. X偏移（可选）
+        float offsetX = 0f;
+        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float offsetXVal))
+        {
+            offsetX = offsetXVal;
+            paramIndex++;
+        }
+
+        // 7. Y偏移（可选）
+        float offsetY = 0f;
+        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float offsetYVal))
+        {
+            offsetY = offsetYVal;
+            paramIndex++;
+        }
+
+        // 8. 伤害（可选）
         int damage = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int damageVal) && damageVal >= 0)
         {
@@ -158,13 +175,20 @@ public class Barrage : TerrariaPlugin
         List<int> createdProjectiles = new List<int>();
         Random rand = Random.Shared;
 
+        // 固定偏移向量
+        Vector2 fixedOffset = new Vector2(offsetX, offsetY);
+
         for (int i = 0; i < count; i++)
         {
-            // 随机位置偏移
+            // 随机位置偏移（范围半径内随机角度和距离）
             float angle = (float)(rand.NextDouble() * Math.PI * 2);
-            float offsetX = (float)(Math.Cos(angle) * range);
-            float offsetY = (float)(Math.Sin(angle) * range);
-            Vector2 spawnPos = center + new Vector2(offsetX, offsetY);
+            float distance = (float)(rand.NextDouble() * range);
+            float randomOffsetX = (float)(Math.Cos(angle) * distance);
+            float randomOffsetY = (float)(Math.Sin(angle) * distance);
+            Vector2 randomOffset = new Vector2(randomOffsetX, randomOffsetY);
+
+            // 最终生成位置 = 中心 + 固定偏移 + 随机偏移
+            Vector2 spawnPos = center + fixedOffset + randomOffset;
 
             // 随机速度方向
             float speedAngle = (float)(rand.NextDouble() * Math.PI * 2);
@@ -194,6 +218,6 @@ public class Barrage : TerrariaPlugin
         }
 
         // 发送结果
-        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}。");
+        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}，偏移 ({offsetX}, {offsetY})");
     }
 }
