@@ -15,8 +15,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、友善/敌对";
-    public override Version Version => new(2026, 3, 15, 1);   // 版本号递增（新增友善功能）
+    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、友善/敌对、伤害";
+    public override Version Version => new(2026, 3, 15, 2);   // 新增伤害功能
 
     public Barrage(Main game) : base(game)
     {
@@ -40,9 +40,10 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [友善?]");
+            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [友善?] [伤害]");
             args.Player.SendInfoMessage("目标：玩家名、npc:<ID> 或 怪物ID");
             args.Player.SendInfoMessage("友善?：friendly/f/true/1（友善，默认） 或 hostile/h/false/0（敌对）");
+            args.Player.SendInfoMessage("伤害：整数，默认0");
             return;
         }
 
@@ -97,6 +98,14 @@ public class Barrage : TerrariaPlugin
                 isFriendly = false;
             else
                 isFriendly = true; // friendly/f/true/1 或其他都视为友善
+            paramIndex++;
+        }
+
+        // 7. 伤害（可选，最后一个参数）
+        int damage = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int damageVal) && damageVal >= 0)
+        {
+            damage = damageVal;
             paramIndex++;
         }
 
@@ -177,17 +186,17 @@ public class Barrage : TerrariaPlugin
                 spawnPos.X, spawnPos.Y,
                 velocity.X, velocity.Y,
                 projectileId,
-                0,      // 伤害（可自行修改）
-                0f,     // 击退
+                damage,   // 传入伤害值
+                0f,       // 击退
                 owner
             );
 
             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
             {
-                // 设置友善/敌对属性
+                // 设置友善/敌对属性（覆盖默认值）
                 Projectile proj = Main.projectile[projIndex];
                 proj.friendly = isFriendly;
-                proj.hostile = !isFriendly; // 非友善则设置为敌对
+                proj.hostile = !isFriendly;
 
                 successCount++;
                 createdProjectiles.Add(projIndex);
@@ -202,6 +211,6 @@ public class Barrage : TerrariaPlugin
 
         // 发送结果
         string friendlyText = isFriendly ? "友善" : "敌对";
-        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个{friendlyText}弹幕 [c/55FF55:{projectileId}]，速度 {speed}，范围 {range}。");
+        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个{friendlyText}弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}。");
     }
 }
