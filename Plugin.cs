@@ -15,8 +15,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、友善/敌对、伤害";
-    public override Version Version => new(2026, 3, 15, 2);   // 新增伤害功能
+    public override string Description => "通过指令以玩家或怪物为中心释放弹幕，支持速度、数量、范围、伤害";
+    public override Version Version => new(2026, 3, 15, 3);   // 移除友善功能
 
     public Barrage(Main game) : base(game)
     {
@@ -40,10 +40,9 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [友善?] [伤害]");
-            args.Player.SendInfoMessage("目标：玩家名、npc:<ID> 或 怪物ID");
-            args.Player.SendInfoMessage("友善?：friendly/f/true/1（友善，默认） 或 hostile/h/false/0（敌对）");
-            args.Player.SendInfoMessage("伤害：整数，默认0");
+            args.Player.SendErrorMessage("用法：/barrage <弹幕ID> [速度] [数量] [范围] [目标] [伤害]");
+            args.Player.SendInfoMessage("目标：玩家名、self/me（自己）、npc:<ID> 或 怪物ID");
+            args.Player.SendInfoMessage("伤害：整数，默认0（若指定伤害必须同时指定目标）");
             return;
         }
 
@@ -81,7 +80,7 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 5. 目标（可选，可能消耗也可能不消耗参数）
+        // 5. 目标（可选，但如果要指定伤害则必须提供，可用 "self" 表示自己）
         string targetArg = "";
         if (paramIndex < args.Parameters.Count)
         {
@@ -89,19 +88,7 @@ public class Barrage : TerrariaPlugin
             paramIndex++; // 消耗目标参数
         }
 
-        // 6. 友善标志（可选，如果还有剩余参数）
-        bool isFriendly = true; // 默认友善
-        if (paramIndex < args.Parameters.Count)
-        {
-            string friendlyArg = args.Parameters[paramIndex].ToLowerInvariant();
-            if (friendlyArg == "hostile" || friendlyArg == "h" || friendlyArg == "false" || friendlyArg == "0")
-                isFriendly = false;
-            else
-                isFriendly = true; // friendly/f/true/1 或其他都视为友善
-            paramIndex++;
-        }
-
-        // 7. 伤害（可选，最后一个参数）
+        // 6. 伤害（可选，必须在目标之后）
         int damage = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int damageVal) && damageVal >= 0)
         {
@@ -113,7 +100,9 @@ public class Barrage : TerrariaPlugin
         Vector2 center;
         int owner = args.Player.Index;
 
-        if (string.IsNullOrEmpty(targetArg))
+        if (string.IsNullOrEmpty(targetArg) || 
+            targetArg.Equals("self", StringComparison.OrdinalIgnoreCase) || 
+            targetArg.Equals("me", StringComparison.OrdinalIgnoreCase))
         {
             // 以自己为中心
             center = args.Player.TPlayer.Center;
@@ -193,24 +182,18 @@ public class Barrage : TerrariaPlugin
 
             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
             {
-                // 设置友善/敌对属性（覆盖默认值）
-                Projectile proj = Main.projectile[projIndex];
-                proj.friendly = isFriendly;
-                proj.hostile = !isFriendly;
-
                 successCount++;
                 createdProjectiles.Add(projIndex);
             }
         }
 
-        // 强制同步弹幕数据给所有客户端
+        // 发送弹幕创建包（默认属性）
         foreach (int projIndex in createdProjectiles)
         {
             NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
         }
 
         // 发送结果
-        string friendlyText = isFriendly ? "友善" : "敌对";
-        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个{friendlyText}弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}。");
+        args.Player.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}。");
     }
 }
