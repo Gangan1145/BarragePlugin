@@ -7,6 +7,7 @@ using TShockAPI;
 using Microsoft.Xna.Framework;
 using Terraria.DataStructures;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace BarragePlugin;
 
@@ -15,8 +16,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "两个指令：/bp（玩家中心）和 /bn（NPC中心），支持速度、数量、范围、XY偏移、伤害、范围伤害";
-    public override Version Version => new(2026, 3, 15, 6);   // 当前版本 .6，下次修改将改为 .7
+    public override string Description => "两个指令：/bp（玩家中心）和 /bn（NPC中心），支持速度、数量、范围、XY偏移、伤害、范围伤害、延时";
+    public override Version Version => new(2026, 3, 16, 0);   // 新增延时功能
 
     public Barrage(Main game) : base(game)
     {
@@ -27,15 +28,15 @@ public class Barrage : TerrariaPlugin
         // 注册玩家中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
-            HelpText = "用法：/bp <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名]\n" +
-                       "玩家名默认为自己，可用 self/me 或直接省略。"
+            HelpText = "用法：/bp <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)]\n" +
+                       "玩家名默认为自己；延时默认0。"
         });
 
         // 注册NPC中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
         {
-            HelpText = "用法：/bn <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID>\n" +
-                       "NPC ID 必须是纯数字，如 2。"
+            HelpText = "用法：/bn <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)]\n" +
+                       "NPC ID 必须是纯数字；延时默认0。"
         });
     }
 
@@ -54,11 +55,11 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名]");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)]");
             return;
         }
 
-        // 解析通用参数
+        // 解析通用参数（到伤害半径为止）
         if (!ParseCommonParams(args, out int projectileId, out float speed, out int count, out float range,
             out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
@@ -110,8 +111,16 @@ public class Barrage : TerrariaPlugin
             owner = targetPlayer.Index;
         }
 
-        // 执行弹幕生成
-        ExecuteBarrage(args.Player, center, owner, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius);
+        // 解析延时（毫秒）
+        int delay = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int delayVal) && delayVal >= 0)
+        {
+            delay = delayVal;
+            paramIndex++;
+        }
+
+        // 执行弹幕生成（可能延时）
+        ScheduleBarrage(args.Player, center, owner, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay);
     }
 
     // ==================== NPC中心指令 ====================
@@ -119,11 +128,11 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 2) // 至少需要弹幕ID和NPC ID
         {
-            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID>");
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)]");
             return;
         }
 
-        // 解析通用参数
+        // 解析通用参数（到伤害半径为止）
         if (!ParseCommonParams(args, out int projectileId, out float speed, out int count, out float range,
             out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
@@ -143,9 +152,18 @@ public class Barrage : TerrariaPlugin
         }
 
         Vector2 center = Main.npc[npcId].Center;
+        paramIndex++;
 
-        // 执行弹幕生成（所有者仍然是指令执行者）
-        ExecuteBarrage(args.Player, center, args.Player.Index, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius);
+        // 解析延时（毫秒）
+        int delay = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int delayVal) && delayVal >= 0)
+        {
+            delay = delayVal;
+            paramIndex++;
+        }
+
+        // 执行弹幕生成（可能延时，所有者是指令执行者）
+        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay);
     }
 
     // ==================== 通用参数解析 ====================
@@ -222,8 +240,32 @@ public class Barrage : TerrariaPlugin
         return true;
     }
 
+    // ==================== 调度弹幕生成（支持延时）====================
+    private void ScheduleBarrage(TSPlayer executor, Vector2 center, int owner,
+        int projectileId, float speed, int count, float range,
+        float offsetX, float offsetY, int damage, int areaDamage, float damageRadius,
+        int delayMs)
+    {
+        if (delayMs <= 0)
+        {
+            // 立即执行
+            PerformSpawn(executor, center, owner, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius);
+        }
+        else
+        {
+            // 异步延时后通过主线程执行
+            Task.Delay(delayMs).ContinueWith(_ =>
+            {
+                Main.QueueMainThreadAction(() =>
+                {
+                    PerformSpawn(executor, center, owner, projectileId, speed, count, range, offsetX, offsetY, damage, areaDamage, damageRadius);
+                });
+            });
+        }
+    }
+
     // ==================== 核心弹幕生成与范围伤害 ====================
-    private void ExecuteBarrage(TSPlayer executor, Vector2 center, int owner,
+    private void PerformSpawn(TSPlayer executor, Vector2 center, int owner,
         int projectileId, float speed, int count, float range,
         float offsetX, float offsetY, int damage, int areaDamage, float damageRadius)
     {
@@ -297,7 +339,11 @@ public class Barrage : TerrariaPlugin
             NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
         }
 
-        string areaInfo = (areaDamage > 0 && damageRadius > 0) ? $"，范围伤害 {areaDamage} 半径 {damageRadius}" : "，无范围伤害";
-        executor.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}");
+        // 发送结果（如果执行者还在线）
+        if (executor?.Active == true)
+        {
+            string areaInfo = (areaDamage > 0 && damageRadius > 0) ? $"，范围伤害 {areaDamage} 半径 {damageRadius}" : "，无范围伤害";
+            executor.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，伤害 {damage}，速度 {speed}，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}");
+        }
     }
 }
