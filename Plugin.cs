@@ -34,8 +34,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时；新增预设功能";
-    public override Version Version => new(2026, 3, 16, 4);   // 新增预设功能
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时；预设重载";
+    public override Version Version => new(2026, 3, 17, 0);   // 新增 reload 指令
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -61,6 +61,12 @@ public class Barrage : TerrariaPlugin
             HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)]\n" +
                        "或 /bn preset <预设名> <NPC ID>"
         });
+
+        // 注册重载指令
+        Commands.ChatCommands.Add(new Command("barrage.use", ReloadCommand, "bpreload", "barragereload")
+        {
+            HelpText = "重新加载预设配置文件。"
+        });
     }
 
     protected override void Dispose(bool disposing)
@@ -69,8 +75,23 @@ public class Barrage : TerrariaPlugin
         {
             Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarragePlayerCommand);
             Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageNpcCommand);
+            Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == ReloadCommand);
         }
         base.Dispose(disposing);
+    }
+
+    // ==================== 重载指令 ====================
+    private void ReloadCommand(CommandArgs args)
+    {
+        try
+        {
+            LoadPresets();
+            args.Player.SendSuccessMessage("[弹幕插件] 预设配置已重新加载。");
+        }
+        catch (Exception ex)
+        {
+            args.Player.SendErrorMessage($"重载配置失败：{ex.Message}");
+        }
     }
 
     // ==================== 配置文件读写 ====================
