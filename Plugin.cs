@@ -27,8 +27,10 @@ public class Preset
     public int AreaDamage { get; set; } = 0;
     public float DamageRadius { get; set; } = 0f;
     public int Delay { get; set; } = 0;
-    public int BuffId { get; set; } = 0;          // 新增 Buff ID
-    public int BuffDuration { get; set; } = 0;     // 新增 Buff 持续时间（秒）
+    public int BuffId { get; set; } = 0;
+    public int BuffDuration { get; set; } = 0;
+    public int SpawnNpcId { get; set; } = 0;      // 新增召唤怪物 ID
+    public int SpawnNpcCount { get; set; } = 0;    // 新增召唤数量
 }
 
 [ApiVersion(2, 1)]
@@ -36,8 +38,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff；预设重载";
-    public override Version Version => new(2026, 3, 17, 1);   // 新增弹周 Buff 功能
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物；预设重载";
+    public override Version Version => new(2026, 3, 17, 2);   // 新增召唤怪物功能
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -53,14 +55,14 @@ public class Barrage : TerrariaPlugin
         // 注册玩家中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
-            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)]\n" +
+            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤数量]\n" +
                        "或 /bp preset <预设名> [玩家名]"
         });
 
         // 注册NPC中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
         {
-            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)]\n" +
+            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤数量]\n" +
                        "或 /bn preset <预设名> <NPC ID>"
         });
 
@@ -140,7 +142,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] 或 /bp preset <预设名> [玩家名]");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤数量] 或 /bp preset <预设名> [玩家名]");
             return;
         }
 
@@ -179,7 +181,9 @@ public class Barrage : TerrariaPlugin
                 preset.DamageRadius,
                 preset.Delay,
                 preset.BuffId,
-                preset.BuffDuration);
+                preset.BuffDuration,
+                preset.SpawnNpcId,
+                preset.SpawnNpcCount);
             return;
         }
 
@@ -220,7 +224,22 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration);
+        // 解析召唤怪物参数（可选）
+        int spawnNpcId = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal) && spawnNpcIdVal > 0)
+        {
+            spawnNpcId = spawnNpcIdVal;
+            paramIndex++;
+        }
+
+        int spawnNpcCount = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal) && spawnNpcCountVal > 0)
+        {
+            spawnNpcCount = spawnNpcCountVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount);
     }
 
     // ==================== NPC中心指令 ====================
@@ -228,7 +247,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 2)
         {
-            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] 或 /bn preset <预设名> <NPC ID>");
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤数量] 或 /bn preset <预设名> <NPC ID>");
             return;
         }
 
@@ -267,7 +286,9 @@ public class Barrage : TerrariaPlugin
                 preset.DamageRadius,
                 preset.Delay,
                 preset.BuffId,
-                preset.BuffDuration);
+                preset.BuffDuration,
+                preset.SpawnNpcId,
+                preset.SpawnNpcCount);
             return;
         }
 
@@ -313,7 +334,22 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration);
+        // 解析召唤怪物参数（可选）
+        int spawnNpcId = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal) && spawnNpcIdVal > 0)
+        {
+            spawnNpcId = spawnNpcIdVal;
+            paramIndex++;
+        }
+
+        int spawnNpcCount = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal) && spawnNpcCountVal > 0)
+        {
+            spawnNpcCount = spawnNpcCountVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount);
     }
 
     // ==================== 辅助方法 ====================
@@ -446,11 +482,12 @@ public class Barrage : TerrariaPlugin
     private void ScheduleBarrage(TSPlayer executor, Vector2 center, int owner,
         int projectileId, float velX, float velY, int count, float range,
         float offsetX, float offsetY, int damage, int areaDamage, float damageRadius,
-        int delayMs, int buffId, int buffDurationSec)
+        int delayMs, int buffId, int buffDurationSec,
+        int spawnNpcId, int spawnNpcCount)
     {
         if (delayMs <= 0)
         {
-            PerformSpawn(executor, center, owner, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, buffId, buffDurationSec);
+            PerformSpawn(executor, center, owner, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnNpcCount);
         }
         else
         {
@@ -458,7 +495,7 @@ public class Barrage : TerrariaPlugin
             {
                 Main.QueueMainThreadAction(() =>
                 {
-                    PerformSpawn(executor, center, owner, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, buffId, buffDurationSec);
+                    PerformSpawn(executor, center, owner, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnNpcCount);
                 });
             });
         }
@@ -468,7 +505,8 @@ public class Barrage : TerrariaPlugin
     private void PerformSpawn(TSPlayer executor, Vector2 center, int owner,
         int projectileId, float velX, float velY, int count, float range,
         float offsetX, float offsetY, int damage, int areaDamage, float damageRadius,
-        int buffId, int buffDurationSec)
+        int buffId, int buffDurationSec,
+        int spawnNpcId, int spawnNpcCount)
     {
         int successCount = 0;
         List<int> createdProjectiles = new List<int>();
@@ -528,7 +566,7 @@ public class Barrage : TerrariaPlugin
                 // 范围 Buff (复用 damageRadius)
                 if (buffId > 0 && buffDurationSec > 0 && damageRadius > 0)
                 {
-                    int buffDurationTicks = buffDurationSec * 60; // 秒转帧
+                    int buffDurationTicks = buffDurationSec * 60;
                     foreach (TSPlayer player in TShock.Players)
                     {
                         if (player?.Active == true)
@@ -542,12 +580,27 @@ public class Barrage : TerrariaPlugin
                     for (int j = 0; j < Main.maxNPCs; j++)
                     {
                         NPC npc = Main.npc[j];
-                        if (npc.active && !npc.friendly) // 只对敌对 NPC 施加
+                        if (npc.active && !npc.friendly)
                         {
                             float dist = Vector2.Distance(npc.Center, spawnPos);
                             if (dist <= damageRadius)
                                 npc.AddBuff(buffId, buffDurationTicks);
                         }
+                    }
+                }
+
+                // 召唤怪物
+                if (spawnNpcId > 0 && spawnNpcCount > 0)
+                {
+                    for (int s = 0; s < spawnNpcCount; s++)
+                    {
+                        // 在 spawnPos 位置召唤怪物
+                        int npcIndex = NPC.NewNPC(
+                            new EntitySource_WorldEvent(),
+                            (int)spawnPos.X, (int)spawnPos.Y,
+                            spawnNpcId
+                        );
+                        // NPC.NewNPC 已自动同步，无需额外操作
                     }
                 }
             }
@@ -562,7 +615,8 @@ public class Barrage : TerrariaPlugin
         {
             string areaInfo = (areaDamage > 0 && damageRadius > 0) ? $"，范围伤害 {areaDamage} 半径 {damageRadius}" : "，无范围伤害";
             string buffInfo = (buffId > 0 && buffDurationSec > 0 && damageRadius > 0) ? $"，Buff ID {buffId} 持续 {buffDurationSec}秒 半径 {damageRadius}" : "，无Buff";
-            executor.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}");
+            string spawnInfo = (spawnNpcId > 0 && spawnNpcCount > 0) ? $"，召唤怪物 ID {spawnNpcId} 数量 {spawnNpcCount}" : "，无召唤";
+            executor.SendSuccessMessage($"成功生成 {successCount}/{count} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}");
         }
     }
 }
