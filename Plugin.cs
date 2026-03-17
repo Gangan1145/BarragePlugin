@@ -42,7 +42,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、弹幕分裂；预设重载";
-    public override Version Version => new(2026, 3, 17, 4);   // 新增分裂功能
+    public override Version Version => new(2026, 3, 17, 5);   // 修复参数解析bug
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -216,37 +216,37 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析 Buff ID 和持续时间（可选）
+        // 解析 Buff ID 和持续时间（无论是否为0，都消耗参数）
         int buffId = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal) && buffIdVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal))
         {
             buffId = buffIdVal;
             paramIndex++;
         }
 
         int buffDuration = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffDurationVal) && buffDurationVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffDurationVal))
         {
             buffDuration = buffDurationVal;
             paramIndex++;
         }
 
-        // 解析召唤怪物参数（可选）
+        // 解析召唤怪物参数（无论是否为0，都消耗参数）
         int spawnNpcId = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal) && spawnNpcIdVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal))
         {
             spawnNpcId = spawnNpcIdVal;
             paramIndex++;
         }
 
         int spawnNpcCount = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal) && spawnNpcCountVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal))
         {
             spawnNpcCount = spawnNpcCountVal;
             paramIndex++;
         }
 
-        // 解析分裂参数（可选）
+        // 解析分裂参数（无论是否为0，都消耗参数）
         int splitCount = 1;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitCountVal) && splitCountVal > 0)
         {
@@ -351,37 +351,37 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析 Buff ID 和持续时间（可选）
+        // 解析 Buff ID 和持续时间（无论是否为0，都消耗参数）
         int buffId = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal) && buffIdVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal))
         {
             buffId = buffIdVal;
             paramIndex++;
         }
 
         int buffDuration = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffDurationVal) && buffDurationVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffDurationVal))
         {
             buffDuration = buffDurationVal;
             paramIndex++;
         }
 
-        // 解析召唤怪物参数（可选）
+        // 解析召唤怪物参数（无论是否为0，都消耗参数）
         int spawnNpcId = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal) && spawnNpcIdVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal))
         {
             spawnNpcId = spawnNpcIdVal;
             paramIndex++;
         }
 
         int spawnNpcCount = 0;
-        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal) && spawnNpcCountVal > 0)
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal))
         {
             spawnNpcCount = spawnNpcCountVal;
             paramIndex++;
         }
 
-        // 解析分裂参数（可选）
+        // 解析分裂参数（无论是否为0，都消耗参数）
         int splitCount = 1;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitCountVal) && splitCountVal > 0)
         {
@@ -599,8 +599,7 @@ public class Barrage : TerrariaPlugin
         // 再生成分裂弹（速度随机偏移）
         for (int i = 0; i < splitCount - 1; i++)
         {
-            // 位置与基础弹幕共享同一个随机？为了简化，我们让所有分裂弹都在同一个中心点生成，位置可以也随机（复用 range 和固定偏移）
-            // 为了让弹幕散布更自然，我们重新生成随机位置（与基础弹幕独立）
+            // 重新生成随机位置（与基础弹幕独立）
             float posAngle = (float)(rand.NextDouble() * Math.PI * 2);
             float distance = (float)(rand.NextDouble() * range);
             float randomOffsetX = (float)(Math.Cos(posAngle) * distance);
