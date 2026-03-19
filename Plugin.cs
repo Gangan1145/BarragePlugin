@@ -41,6 +41,7 @@ public class Preset
     public bool InstantDestroy { get; set; } = false;  // 是否立即消失
     public int SplitLevels { get; set; } = 1;          // 分裂级数（每层分裂次数）
     public int SplitInterval { get; set; } = 0;        // 每层分裂间隔（毫秒）
+    public int ChildProjectileId { get; set; } = 0;    // 子弹幕ID（若为0则使用原始弹幕ID）
 }
 
 [ApiVersion(2, 1)]
@@ -48,8 +49,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、原始弹幕开关、立即消失、分裂间隔；预设重载";
-    public override Version Version => new(2026, 3, 20, 2);   // 简化分裂为逐层循环
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔；预设重载";
+    public override Version Version => new(2026, 3, 20, 3);   // 新增子弹幕ID
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -65,14 +66,14 @@ public class Barrage : TerrariaPlugin
         // 注册玩家中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
-            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)]\n" +
-                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。分裂级数默认为1（单层分裂）。分裂间隔>0时，每层分裂之间会有指定毫秒的延时。"
+            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID]\n" +
+                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。子弹幕ID若为非0，则分裂出的弹幕使用该ID。"
         });
 
         // 注册NPC中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
         {
-            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)]\n" +
+            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID]\n" +
                        "注意：所有可选参数必须按顺序填写，不需要的请用0占位。"
         });
 
@@ -152,7 +153,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] 或 /bp preset <预设名> [玩家名]");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] 或 /bp preset <预设名> [玩家名]");
             return;
         }
 
@@ -203,7 +204,8 @@ public class Barrage : TerrariaPlugin
                 preset.ShootOriginal,
                 preset.InstantDestroy,
                 preset.SplitLevels,
-                preset.SplitInterval);
+                preset.SplitInterval,
+                preset.ChildProjectileId);
             return;
         }
 
@@ -343,7 +345,15 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval);
+        // 解析子弹幕ID（可选，默认为0）
+        int childProjectileId = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childProjectileIdVal) && childProjectileIdVal >= 0)
+        {
+            childProjectileId = childProjectileIdVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId);
     }
 
     // ==================== NPC中心指令 ====================
@@ -351,7 +361,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 2)
         {
-            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] 或 /bn preset <预设名> <NPC ID>");
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] 或 /bn preset <预设名> <NPC ID>");
             return;
         }
 
@@ -402,7 +412,8 @@ public class Barrage : TerrariaPlugin
                 preset.ShootOriginal,
                 preset.InstantDestroy,
                 preset.SplitLevels,
-                preset.SplitInterval);
+                preset.SplitInterval,
+                preset.ChildProjectileId);
             return;
         }
 
@@ -547,7 +558,15 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval);
+        // 解析子弹幕ID（可选，默认为0）
+        int childProjectileId = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childProjectileIdVal) && childProjectileIdVal >= 0)
+        {
+            childProjectileId = childProjectileIdVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId);
     }
 
     // ==================== 辅助方法 ====================
@@ -683,7 +702,8 @@ public class Barrage : TerrariaPlugin
         int delayMs, int buffId, int buffDurationSec,
         int spawnNpcId, int spawnNpcCount,
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
-        bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval)
+        bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
+        int childProjectileId)
     {
         // 如果没有初始延时，立即执行；否则延时后执行
         if (delayMs <= 0)
@@ -693,7 +713,7 @@ public class Barrage : TerrariaPlugin
                 projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius,
                 buffId, buffDurationSec, spawnNpcId, spawnNpcCount,
                 splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
-                shootOriginal, instantDestroy, splitLevels, splitInterval));
+                shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId));
         }
         else
         {
@@ -703,7 +723,7 @@ public class Barrage : TerrariaPlugin
                     projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius,
                     buffId, buffDurationSec, spawnNpcId, spawnNpcCount,
                     splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
-                    shootOriginal, instantDestroy, splitLevels, splitInterval));
+                    shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId));
             });
         }
     }
@@ -715,7 +735,8 @@ public class Barrage : TerrariaPlugin
         int buffId, int buffDurationSec,
         int spawnNpcId, int spawnNpcCount,
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
-        bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval)
+        bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
+        int childProjectileId)
     {
         int totalSuccess = 0;
         Random rand = Random.Shared;
@@ -833,11 +854,14 @@ public class Barrage : TerrariaPlugin
                                 vel = baseSplitVel;
                             }
 
+                            // 确定要生成的弹幕ID：如果子弹幕ID非0则使用它，否则使用原始弹幕ID
+                            int actualProjectileId = (childProjectileId > 0) ? childProjectileId : projectileId;
+
                             int projIndex = Projectile.NewProjectile(
                                 new EntitySource_WorldEvent(),
                                 pos.X, pos.Y,
                                 vel.X, vel.Y,
-                                projectileId,
+                                actualProjectileId,
                                 damage,
                                 0f,
                                 owner
@@ -905,7 +929,8 @@ public class Barrage : TerrariaPlugin
                 string originalInfo = shootOriginal ? "" : "，[无原始弹幕]";
                 string destroyInfo = instantDestroy ? "，[立即消失]" : "";
                 string intervalInfo = (splitInterval > 0) ? $"，间隔 {splitInterval}ms" : "";
-                executor.SendSuccessMessage($"成功生成 {totalSuccess} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}{splitInfo}{originalInfo}{destroyInfo}{intervalInfo}");
+                string childInfo = (childProjectileId > 0) ? $"，子弹幕ID {childProjectileId}" : "";
+                executor.SendSuccessMessage($"成功生成 {totalSuccess} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}{splitInfo}{originalInfo}{destroyInfo}{intervalInfo}{childInfo}");
             }
         });
     }
