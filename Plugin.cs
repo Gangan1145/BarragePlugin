@@ -42,8 +42,8 @@ public class Preset
     public int SplitLevels { get; set; } = 1;
     public int SplitInterval { get; set; } = 0;
     public int ChildProjectileId { get; set; } = 0;
-    public int HealAmount { get; set; } = 0;           // 加血量
-    public int HealTarget { get; set; } = 0;           // 加血目标：0=无，1=仅玩家，2=仅怪物，3=玩家和怪物
+    public int HealAmount { get; set; } = 0;
+    public int HealTarget { get; set; } = 0;
 }
 
 [ApiVersion(2, 1)]
@@ -51,8 +51,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔、加血；预设重载";
-    public override Version Version => new(2026, 3, 20, 5);   // 修复加血（仅原始弹幕、治疗所有NPC）
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔、加血（仅一次）；预设重载";
+    public override Version Version => new(2026, 3, 20, 6);   // 修复加血逻辑
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -175,14 +175,10 @@ public class Barrage : TerrariaPlugin
                 return;
             }
 
-            // 解析玩家目标（可选）
             string targetArg = args.Parameters.Count > 2 ? args.Parameters[2] : "";
-
-            // 确定中心点和所有者
             if (!TryGetPlayerCenter(args, targetArg, out Vector2 center, out int owner))
                 return;
 
-            // 使用预设参数生成弹幕
             ScheduleBarrage(args.Player, center, owner,
                 preset.ProjectileId,
                 preset.VelocityX, preset.VelocityY,
@@ -235,7 +231,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析 Buff ID 和持续时间（无论是否为0，都消耗参数）
         int buffId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal))
         {
@@ -250,7 +245,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析召唤怪物参数（无论是否为0，都消耗参数）
         int spawnNpcId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal))
         {
@@ -265,7 +259,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析分裂参数（无论是否为0，都消耗参数）
         int splitCount = 1;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitCountVal) && splitCountVal > 0)
         {
@@ -301,7 +294,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析散射角度（可选）
         float scatterAngle = 0f;
         if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float scatterAngleVal))
         {
@@ -309,7 +301,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析是否发射原始弹幕（可选，默认为1）
         bool shootOriginal = true;
         if (paramIndex < args.Parameters.Count)
         {
@@ -321,7 +312,6 @@ public class Barrage : TerrariaPlugin
             }
         }
 
-        // 解析是否立即消失（可选，默认为0）
         bool instantDestroy = false;
         if (paramIndex < args.Parameters.Count)
         {
@@ -333,7 +323,6 @@ public class Barrage : TerrariaPlugin
             }
         }
 
-        // 解析分裂级数（可选，默认为1）
         int splitLevels = 1;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLevelsVal) && splitLevelsVal > 0)
         {
@@ -341,7 +330,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析分裂间隔（毫秒，可选，默认为0）
         int splitInterval = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitIntervalVal) && splitIntervalVal >= 0)
         {
@@ -349,7 +337,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析子弹幕ID（可选，默认为0）
         int childProjectileId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childProjectileIdVal) && childProjectileIdVal >= 0)
         {
@@ -357,7 +344,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析加血量（可选，默认为0）
         int healAmount = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healAmountVal) && healAmountVal >= 0)
         {
@@ -365,7 +351,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析加血目标（可选，默认为0）
         int healTarget = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healTargetVal) && healTargetVal >= 0 && healTargetVal <= 3)
         {
@@ -408,7 +393,6 @@ public class Barrage : TerrariaPlugin
                 return;
             }
 
-            // 使用预设参数生成弹幕（所有者为指令执行者）
             ScheduleBarrage(args.Player, presetCenter, args.Player.Index,
                 preset.ProjectileId,
                 preset.VelocityX, preset.VelocityY,
@@ -466,7 +450,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析 Buff ID 和持续时间（无论是否为0，都消耗参数）
         int buffId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal))
         {
@@ -481,7 +464,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析召唤怪物参数（无论是否为0，都消耗参数）
         int spawnNpcId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal))
         {
@@ -496,7 +478,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析分裂参数（无论是否为0，都消耗参数）
         int splitCount = 1;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitCountVal) && splitCountVal > 0)
         {
@@ -532,7 +513,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析散射角度（可选）
         float scatterAngle = 0f;
         if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float scatterAngleVal))
         {
@@ -540,7 +520,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析是否发射原始弹幕（可选，默认为1）
         bool shootOriginal = true;
         if (paramIndex < args.Parameters.Count)
         {
@@ -552,7 +531,6 @@ public class Barrage : TerrariaPlugin
             }
         }
 
-        // 解析是否立即消失（可选，默认为0）
         bool instantDestroy = false;
         if (paramIndex < args.Parameters.Count)
         {
@@ -564,7 +542,6 @@ public class Barrage : TerrariaPlugin
             }
         }
 
-        // 解析分裂级数（可选，默认为1）
         int splitLevels = 1;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLevelsVal) && splitLevelsVal > 0)
         {
@@ -572,7 +549,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析分裂间隔（毫秒，可选，默认为0）
         int splitInterval = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitIntervalVal) && splitIntervalVal >= 0)
         {
@@ -580,7 +556,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析子弹幕ID（可选，默认为0）
         int childProjectileId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childProjectileIdVal) && childProjectileIdVal >= 0)
         {
@@ -588,7 +563,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析加血量（可选，默认为0）
         int healAmount = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healAmountVal) && healAmountVal >= 0)
         {
@@ -596,7 +570,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 解析加血目标（可选，默认为0）
         int healTarget = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healTargetVal) && healTargetVal >= 0 && healTargetVal <= 3)
         {
@@ -733,7 +706,7 @@ public class Barrage : TerrariaPlugin
         return true;
     }
 
-    // ==================== 调度弹幕生成（处理延时和分裂间隔）====================
+    // ==================== 调度弹幕生成 ====================
     private void ScheduleBarrage(TSPlayer executor, Vector2 center, int owner,
         int projectileId, float velX, float velY, int count, float range,
         float offsetX, float offsetY, int damage, int areaDamage, float damageRadius,
@@ -743,10 +716,8 @@ public class Barrage : TerrariaPlugin
         bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
         int childProjectileId, int healAmount, int healTarget)
     {
-        // 如果没有初始延时，立即执行；否则延时后执行
         if (delayMs <= 0)
         {
-            // 异步执行分裂流程（因为可能有间隔）
             Task.Run(async () => await PerformMultiLayerSplit(executor, center, owner,
                 projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius,
                 buffId, buffDurationSec, spawnNpcId, spawnNpcCount,
@@ -780,7 +751,7 @@ public class Barrage : TerrariaPlugin
         Random rand = Random.Shared;
         Vector2 fixedOffset = new Vector2(offsetX, offsetY);
 
-        // 生成基础位置列表（用于第一代父本）
+        // 生成基础位置列表
         List<Vector2> parentPositions = new List<Vector2>();
         List<Vector2> parentVelocities = new List<Vector2>();
 
@@ -797,7 +768,16 @@ public class Barrage : TerrariaPlugin
             parentVelocities.Add(baseVel);
         }
 
-        // 如果发射原始弹幕，先生成基础弹幕（并触发治疗）
+        // 计算治疗中心（所有原始弹幕位置的平均值）
+        Vector2 healCenter = Vector2.Zero;
+        if (shootOriginal && healAmount > 0 && healTarget > 0 && damageRadius > 0 && parentPositions.Count > 0)
+        {
+            foreach (var pos in parentPositions)
+                healCenter += pos;
+            healCenter /= parentPositions.Count;
+        }
+
+        // 如果发射原始弹幕，先生成基础弹幕
         if (shootOriginal)
         {
             var tcs = new TaskCompletionSource<bool>();
@@ -825,7 +805,7 @@ public class Barrage : TerrariaPlugin
                         if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                         {
                             totalSuccess++;
-                            ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnForThis, healAmount, healTarget);
+                            ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnForThis, false); // 不治疗
                             if (instantDestroy)
                             {
                                 Main.projectile[projIndex].active = false;
@@ -839,24 +819,65 @@ public class Barrage : TerrariaPlugin
             await tcs.Task;
         }
 
-        // 当前层父本
+        // 在生成原始弹幕后，执行一次治疗（如果启用）
+        if (healAmount > 0 && healTarget > 0 && damageRadius > 0 && parentPositions.Count > 0)
+        {
+            var tcsHeal = new TaskCompletionSource<bool>();
+            Main.QueueMainThreadAction(() =>
+            {
+                try
+                {
+                    // 治疗玩家
+                    if (healTarget == 1 || healTarget == 3)
+                    {
+                        foreach (TSPlayer player in TShock.Players)
+                        {
+                            if (player?.Active == true)
+                            {
+                                float dist = Vector2.Distance(player.TPlayer.Center, healCenter);
+                                if (dist <= damageRadius)
+                                {
+                                    player.Heal(healAmount);
+                                }
+                            }
+                        }
+                    }
+
+                    // 治疗所有怪物
+                    if (healTarget == 2 || healTarget == 3)
+                    {
+                        for (int j = 0; j < Main.maxNPCs; j++)
+                        {
+                            NPC npc = Main.npc[j];
+                            if (npc.active)
+                            {
+                                float dist = Vector2.Distance(npc.Center, healCenter);
+                                if (dist <= damageRadius)
+                                {
+                                    npc.HealEffect(healAmount, false);
+                                }
+                            }
+                        }
+                    }
+                }
+                finally { tcsHeal.SetResult(true); }
+            });
+            await tcsHeal.Task;
+        }
+
+        // 当前层父本（用于分裂）
         List<Vector2> currentPositions = parentPositions;
         List<Vector2> currentVelocities = parentVelocities;
 
         // 逐层分裂
         for (int level = 0; level < splitLevels; level++)
         {
-            // 如果当前没有父本，则退出循环
             if (currentPositions.Count == 0) break;
 
-            // 存储下一层父本
             List<Vector2> nextPositions = new List<Vector2>();
             List<Vector2> nextVelocities = new List<Vector2>();
-
-            // 这一层生成的弹幕索引（用于同步）
             List<int> layerProjectiles = new List<int>();
 
-            // 在主线程生成这一层的所有分裂弹
             var tcsLayer = new TaskCompletionSource<bool>();
             Main.QueueMainThreadAction(() =>
             {
@@ -892,9 +913,7 @@ public class Barrage : TerrariaPlugin
                                 vel = baseSplitVel;
                             }
 
-                            // 确定要生成的弹幕ID：如果子弹幕ID非0则使用它，否则使用原始弹幕ID
                             int actualProjectileId = (childProjectileId > 0) ? childProjectileId : projectileId;
-
                             int projIndex = Projectile.NewProjectile(
                                 new EntitySource_WorldEvent(),
                                 pos.X, pos.Y,
@@ -908,8 +927,7 @@ public class Barrage : TerrariaPlugin
                             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                             {
                                 totalSuccess++;
-                                // 分裂弹不触发治疗
-                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0, 0, 0);
+                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0, false);
                                 if (instantDestroy)
                                 {
                                     Main.projectile[projIndex].active = false;
@@ -918,7 +936,6 @@ public class Barrage : TerrariaPlugin
                                 else
                                 {
                                     layerProjectiles.Add(projIndex);
-                                    // 记录为下一级父本
                                     nextPositions.Add(pos);
                                     nextVelocities.Add(vel);
                                 }
@@ -930,33 +947,26 @@ public class Barrage : TerrariaPlugin
             });
             await tcsLayer.Task;
 
-            // 同步这一层生成的弹幕
             if (layerProjectiles.Count > 0)
             {
                 var tcsSync = new TaskCompletionSource<bool>();
                 Main.QueueMainThreadAction(() =>
                 {
                     foreach (int idx in layerProjectiles)
-                    {
                         NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, idx, 0f, 0f, 0f, 0, 0, 0);
-                    }
                     tcsSync.SetResult(true);
                 });
                 await tcsSync.Task;
             }
 
-            // 更新父本
             currentPositions = nextPositions;
             currentVelocities = nextVelocities;
 
-            // 如果不是最后一层，等待间隔
             if (level < splitLevels - 1 && splitInterval > 0)
-            {
                 await Task.Delay(splitInterval);
-            }
         }
 
-        // 所有层完成后，发送成功消息
+        // 发送成功消息
         Main.QueueMainThreadAction(() =>
         {
             if (executor?.Active == true)
@@ -975,8 +985,8 @@ public class Barrage : TerrariaPlugin
         });
     }
 
-    // 辅助方法：应用范围效果（伤害、Buff、召唤、加血）
-    private void ApplyAreaEffects(Vector2 spawnPos, int areaDamage, float damageRadius, int buffId, int buffDurationSec, int spawnNpcId, int spawnCount, int healAmount, int healTarget)
+    // 辅助方法：应用范围效果（伤害、Buff、召唤）
+    private void ApplyAreaEffects(Vector2 spawnPos, int areaDamage, float damageRadius, int buffId, int buffDurationSec, int spawnNpcId, int spawnCount, bool heal)
     {
         // 范围伤害
         if (areaDamage > 0 && damageRadius > 0)
@@ -1039,43 +1049,6 @@ public class Barrage : TerrariaPlugin
                     (int)spawnPos.X, (int)spawnPos.Y,
                     spawnNpcId
                 );
-            }
-        }
-
-        // 加血
-        if (healAmount > 0 && damageRadius > 0 && healTarget > 0)
-        {
-            // 治疗玩家
-            if (healTarget == 1 || healTarget == 3)
-            {
-                foreach (TSPlayer player in TShock.Players)
-                {
-                    if (player?.Active == true)
-                    {
-                        float dist = Vector2.Distance(player.TPlayer.Center, spawnPos);
-                        if (dist <= damageRadius)
-                        {
-                            player.Heal(healAmount);
-                        }
-                    }
-                }
-            }
-
-            // 治疗所有怪物
-            if (healTarget == 2 || healTarget == 3)
-            {
-                for (int j = 0; j < Main.maxNPCs; j++)
-                {
-                    NPC npc = Main.npc[j];
-                    if (npc.active)
-                    {
-                        float dist = Vector2.Distance(npc.Center, spawnPos);
-                        if (dist <= damageRadius)
-                        {
-                            npc.HealEffect(healAmount, false);
-                        }
-                    }
-                }
             }
         }
     }
