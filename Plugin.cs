@@ -42,7 +42,7 @@ public class Preset
     public int SplitLevels { get; set; } = 1;
     public int SplitInterval { get; set; } = 0;
     public int ChildProjectileId { get; set; } = 0;
-    public int HealAmount { get; set; } = 0;           // 加血量（0=不加血）
+    public int HealAmount { get; set; } = 0;           // 加血量（0=不加血，>0=治疗玩家）
     public float Knockback { get; set; } = 0f;          // 击退力度
 }
 
@@ -52,7 +52,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔、治疗（玩家）、击退；预设重载";
-    public override Version Version => new(2026, 3, 20, 8);   // 新增击退，简化治疗
+    public override Version Version => new(2026, 3, 20, 9);   // 清理加血目标残留
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -875,7 +875,7 @@ public class Barrage : TerrariaPlugin
                     for (int j = 0; j < Main.maxNPCs; j++)
                     {
                         NPC npc = Main.npc[j];
-                        if (npc.active && !npc.friendly) // 只击退敌对怪物
+                        if (npc.active && !npc.friendly)
                         {
                             float dist = Vector2.Distance(npc.Center, effectCenter);
                             if (dist <= damageRadius)
