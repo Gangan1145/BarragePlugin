@@ -31,17 +31,17 @@ public class Preset
     public int BuffDuration { get; set; } = 0;
     public int SpawnNpcId { get; set; } = 0;
     public int SpawnNpcCount { get; set; } = 0;
-    public int SplitCount { get; set; } = 1;          // 每层分裂个数（包括自身？实际为额外生成 splitCount-1 个）
-    public float SplitVelX { get; set; } = 0f;         // 分裂速度X（若为0则使用当前弹幕速度作为基准）
-    public float SplitVelY { get; set; } = 0f;         // 分裂速度Y
-    public float SplitSpreadX { get; set; } = 0f;      // X轴速度间隔（均匀间隔模式）
-    public float SplitSpreadY { get; set; } = 0f;      // Y轴速度间隔
-    public float ScatterAngle { get; set; } = 0f;      // 散射角度（度），若>0则使用角度散射（基于基准速度）
-    public bool ShootOriginal { get; set; } = true;    // 是否发射原始弹幕
-    public bool InstantDestroy { get; set; } = false;  // 是否立即消失
-    public int SplitLevels { get; set; } = 1;          // 分裂级数（每层分裂次数）
-    public int SplitInterval { get; set; } = 0;        // 每层分裂间隔（毫秒）
-    public int ChildProjectileId { get; set; } = 0;    // 子弹幕ID（若为0则使用原始弹幕ID）
+    public int SplitCount { get; set; } = 1;
+    public float SplitVelX { get; set; } = 0f;
+    public float SplitVelY { get; set; } = 0f;
+    public float SplitSpreadX { get; set; } = 0f;
+    public float SplitSpreadY { get; set; } = 0f;
+    public float ScatterAngle { get; set; } = 0f;
+    public bool ShootOriginal { get; set; } = true;
+    public bool InstantDestroy { get; set; } = false;
+    public int SplitLevels { get; set; } = 1;
+    public int SplitInterval { get; set; } = 0;
+    public int ChildProjectileId { get; set; } = 0;
     public int HealAmount { get; set; } = 0;           // 加血量
     public int HealTarget { get; set; } = 0;           // 加血目标：0=无，1=仅玩家，2=仅怪物，3=玩家和怪物
 }
@@ -52,7 +52,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔、加血；预设重载";
-    public override Version Version => new(2026, 3, 20, 4);   // 新增加血功能
+    public override Version Version => new(2026, 3, 20, 5);   // 修复加血（仅原始弹幕、治疗所有NPC）
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -797,7 +797,7 @@ public class Barrage : TerrariaPlugin
             parentVelocities.Add(baseVel);
         }
 
-        // 如果发射原始弹幕，先生成基础弹幕
+        // 如果发射原始弹幕，先生成基础弹幕（并触发治疗）
         if (shootOriginal)
         {
             var tcs = new TaskCompletionSource<bool>();
@@ -908,7 +908,8 @@ public class Barrage : TerrariaPlugin
                             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                             {
                                 totalSuccess++;
-                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0, healAmount, healTarget); // 分裂弹不额外召唤怪物
+                                // 分裂弹不触发治疗
+                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0, 0, 0);
                                 if (instantDestroy)
                                 {
                                     Main.projectile[projIndex].active = false;
@@ -974,7 +975,7 @@ public class Barrage : TerrariaPlugin
         });
     }
 
-    // 辅助方法：应用范围效果（包括伤害、Buff、召唤、加血）
+    // 辅助方法：应用范围效果（伤害、Buff、召唤、加血）
     private void ApplyAreaEffects(Vector2 spawnPos, int areaDamage, float damageRadius, int buffId, int buffDurationSec, int spawnNpcId, int spawnCount, int healAmount, int healTarget)
     {
         // 范围伤害
@@ -1060,22 +1061,18 @@ public class Barrage : TerrariaPlugin
                 }
             }
 
-            // 治疗怪物
+            // 治疗所有怪物
             if (healTarget == 2 || healTarget == 3)
             {
                 for (int j = 0; j < Main.maxNPCs; j++)
                 {
                     NPC npc = Main.npc[j];
-                    if (npc.active && !npc.friendly) // 可选：是否治疗敌对怪物？这里治疗所有怪物（包括友方？通常友方不需要治疗，但也可以）
+                    if (npc.active)
                     {
-                        // 如果需要治疗所有怪物，可以不加 !npc.friendly 条件，但原版NPC可能包括城镇NPC等。
-                        // 这里按需求：用户可能希望治疗所有怪物？我们暂时治疗所有怪物（包括中立？）但避免治疗友方玩家控制的NPC？
-                        // 简单起见，治疗所有 active 的NPC。
                         float dist = Vector2.Distance(npc.Center, spawnPos);
                         if (dist <= damageRadius)
                         {
-                            npc.HealEffect(healAmount, false); // 第二个参数表示是否广播？默认false即可
-                            // HealEffect会自动增加生命值并显示绿色数字。
+                            npc.HealEffect(healAmount, false);
                         }
                     }
                 }
