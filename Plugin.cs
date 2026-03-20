@@ -42,14 +42,16 @@ public class Preset
     public int SplitLevels { get; set; } = 1;
     public int SplitInterval { get; set; } = 0;
     // 子弹幕独立属性
-    public int ChildProjectileId { get; set; } = 0;      // 子弹幕ID
-    public int ChildCount { get; set; } = 0;             // 每个原始弹幕发射的子弹幕数量
-    public float ChildVelX { get; set; } = 0f;           // 子弹幕速度X
-    public float ChildVelY { get; set; } = 0f;           // 子弹幕速度Y
-    public int ChildDamage { get; set; } = 0;            // 子弹幕伤害
-    public float ChildScatterAngle { get; set; } = 0f;   // 子弹幕散布角度
+    public int ChildProjectileId { get; set; } = 0;
+    public int ChildCount { get; set; } = 0;
+    public float ChildVelX { get; set; } = 0f;
+    public float ChildVelY { get; set; } = 0f;
+    public int ChildDamage { get; set; } = 0;
+    public float ChildScatterAngle { get; set; } = 0f;
     public int HealAmount { get; set; } = 0;
-    public float Knockback { get; set; } = 0f;
+    public float Knockback { get; set; } = 0f;           // 击退力度（标量）
+    public float KnockbackVelX { get; set; } = 0f;       // 击退速度X（若不为0则覆盖方向）
+    public float KnockbackVelY { get; set; } = 0f;       // 击退速度Y
 }
 
 [ApiVersion(2, 1)]
@@ -57,8 +59,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕（独立属性）、治疗、击退；预设重载";
-    public override Version Version => new(2026, 3, 20, 10);   // 重构子弹幕
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕（独立属性）、治疗、击退（可指定方向）；预设重载";
+    public override Version Version => new(2026, 3, 21, 0);   // 新增击退方向控制
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -74,14 +76,14 @@ public class Barrage : TerrariaPlugin
         // 注册玩家中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
-            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度]\n" +
-                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。子弹幕由原始弹幕发射，拥有独立属性。加血量>0时治疗范围内的玩家一次；击退力度>0时对范围内的玩家和怪物施加击退。"
+            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度] [击退速度X] [击退速度Y]\n" +
+                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。子弹幕由原始弹幕发射，拥有独立属性。加血量>0时治疗范围内的玩家一次。击退力度>0时，若击退速度X/Y均为0则从中心向外击退，否则按指定方向施加击退。"
         });
 
         // 注册NPC中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
         {
-            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度]\n" +
+            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度] [击退速度X] [击退速度Y]\n" +
                        "注意：所有可选参数必须按顺序填写，不需要的请用0占位。"
         });
 
@@ -161,7 +163,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度] 或 /bp preset <预设名> [玩家名]");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度] [击退速度X] [击退速度Y] 或 /bp preset <预设名> [玩家名]");
             return;
         }
 
@@ -216,7 +218,9 @@ public class Barrage : TerrariaPlugin
                 preset.ChildDamage,
                 preset.ChildScatterAngle,
                 preset.HealAmount,
-                preset.Knockback);
+                preset.Knockback,
+                preset.KnockbackVelX,
+                preset.KnockbackVelY);
             return;
         }
 
@@ -405,7 +409,21 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, knockback);
+        float knockbackVelX = 0f;
+        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float knockbackVelXVal))
+        {
+            knockbackVelX = knockbackVelXVal;
+            paramIndex++;
+        }
+
+        float knockbackVelY = 0f;
+        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float knockbackVelYVal))
+        {
+            knockbackVelY = knockbackVelYVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, knockback, knockbackVelX, knockbackVelY);
     }
 
     // ==================== NPC中心指令 ====================
@@ -413,7 +431,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 2)
         {
-            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度] 或 /bn preset <预设名> <NPC ID>");
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [击退力度] [击退速度X] [击退速度Y] 或 /bn preset <预设名> <NPC ID>");
             return;
         }
 
@@ -471,7 +489,9 @@ public class Barrage : TerrariaPlugin
                 preset.ChildDamage,
                 preset.ChildScatterAngle,
                 preset.HealAmount,
-                preset.Knockback);
+                preset.Knockback,
+                preset.KnockbackVelX,
+                preset.KnockbackVelY);
             return;
         }
 
@@ -665,7 +685,21 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, knockback);
+        float knockbackVelX = 0f;
+        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float knockbackVelXVal))
+        {
+            knockbackVelX = knockbackVelXVal;
+            paramIndex++;
+        }
+
+        float knockbackVelY = 0f;
+        if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float knockbackVelYVal))
+        {
+            knockbackVelY = knockbackVelYVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, knockback, knockbackVelX, knockbackVelY);
     }
 
     // ==================== 辅助方法 ====================
@@ -803,7 +837,7 @@ public class Barrage : TerrariaPlugin
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
         bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
         int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
-        int healAmount, float knockback)
+        int healAmount, float knockback, float knockbackVelX, float knockbackVelY)
     {
         if (delayMs <= 0)
         {
@@ -813,7 +847,7 @@ public class Barrage : TerrariaPlugin
                 splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
                 shootOriginal, instantDestroy, splitLevels, splitInterval,
                 childId, childCount, childVelX, childVelY, childDamage, childScatterAngle,
-                healAmount, knockback));
+                healAmount, knockback, knockbackVelX, knockbackVelY));
         }
         else
         {
@@ -825,7 +859,7 @@ public class Barrage : TerrariaPlugin
                     splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
                     shootOriginal, instantDestroy, splitLevels, splitInterval,
                     childId, childCount, childVelX, childVelY, childDamage, childScatterAngle,
-                    healAmount, knockback));
+                    healAmount, knockback, knockbackVelX, knockbackVelY));
             });
         }
     }
@@ -839,7 +873,7 @@ public class Barrage : TerrariaPlugin
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
         bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
         int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
-        int healAmount, float knockback)
+        int healAmount, float knockback, float knockbackVelX, float knockbackVelY)
     {
         int totalSuccess = 0;
         Random rand = Random.Shared;
@@ -1020,6 +1054,13 @@ public class Barrage : TerrariaPlugin
             {
                 try
                 {
+                    Vector2 knockbackVelocity = Vector2.Zero;
+                    if (knockbackVelX != 0f || knockbackVelY != 0f)
+                    {
+                        // 使用指定方向
+                        knockbackVelocity = new Vector2(knockbackVelX, knockbackVelY);
+                    }
+
                     // 对玩家击退
                     foreach (TSPlayer player in TShock.Players)
                     {
@@ -1028,11 +1069,20 @@ public class Barrage : TerrariaPlugin
                             float dist = Vector2.Distance(player.TPlayer.Center, effectCenter);
                             if (dist <= damageRadius)
                             {
-                                Vector2 direction = player.TPlayer.Center - effectCenter;
-                                if (direction.Length() > 0.001f)
-                                    direction.Normalize();
+                                Vector2 direction;
+                                if (knockbackVelocity == Vector2.Zero)
+                                {
+                                    direction = player.TPlayer.Center - effectCenter;
+                                    if (direction.Length() > 0.001f)
+                                        direction.Normalize();
+                                    else
+                                        direction = new Vector2(1, 0);
+                                }
                                 else
-                                    direction = new Vector2(1, 0);
+                                {
+                                    direction = knockbackVelocity;
+                                    direction.Normalize();
+                                }
                                 player.TPlayer.velocity += direction * knockback;
                                 NetMessage.SendData((int)PacketTypes.PlayerUpdate, -1, -1, null, player.Index, 0f, 0f, 0f, 0, 0, 0);
                             }
@@ -1048,11 +1098,20 @@ public class Barrage : TerrariaPlugin
                             float dist = Vector2.Distance(npc.Center, effectCenter);
                             if (dist <= damageRadius)
                             {
-                                Vector2 direction = npc.Center - effectCenter;
-                                if (direction.Length() > 0.001f)
-                                    direction.Normalize();
+                                Vector2 direction;
+                                if (knockbackVelocity == Vector2.Zero)
+                                {
+                                    direction = npc.Center - effectCenter;
+                                    if (direction.Length() > 0.001f)
+                                        direction.Normalize();
+                                    else
+                                        direction = new Vector2(1, 0);
+                                }
                                 else
-                                    direction = new Vector2(1, 0);
+                                {
+                                    direction = knockbackVelocity;
+                                    direction.Normalize();
+                                }
                                 npc.velocity += direction * knockback;
                                 NetMessage.SendData((int)PacketTypes.NpcUpdate, -1, -1, null, j, 0f, 0f, 0f, 0, 0, 0);
                             }
@@ -1068,7 +1127,7 @@ public class Barrage : TerrariaPlugin
         List<Vector2> currentPositions = parentPositions;
         List<Vector2> currentVelocities = parentVelocities;
 
-        // 逐层分裂（原有的多层分裂，不影响子弹幕）
+        // 逐层分裂
         for (int level = 0; level < splitLevels; level++)
         {
             if (currentPositions.Count == 0) break;
@@ -1187,6 +1246,8 @@ public class Barrage : TerrariaPlugin
                 }
                 string healInfo = (healAmount > 0) ? $"，治疗玩家 {healAmount} 点生命" : "";
                 string knockbackInfo = (knockback > 0) ? $"，击退力度 {knockback}" : "";
+                if (knockback > 0 && (knockbackVelX != 0f || knockbackVelY != 0f))
+                    knockbackInfo += $"(方向 {knockbackVelX},{knockbackVelY})";
                 executor.SendSuccessMessage($"成功生成 {totalSuccess} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}{splitInfo}{originalInfo}{destroyInfo}{intervalInfo}{childInfo}{healInfo}{knockbackInfo}");
             }
         });
