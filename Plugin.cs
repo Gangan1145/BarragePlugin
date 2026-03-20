@@ -43,7 +43,7 @@ public class Preset
     public int SplitInterval { get; set; } = 0;
     public int ChildProjectileId { get; set; } = 0;
     public int HealAmount { get; set; } = 0;
-    public int HealTarget { get; set; } = 0;
+    public int HealTarget { get; set; } = 0; // 1=仅玩家，3=玩家和怪物（但怪物已不再支持）
 }
 
 [ApiVersion(2, 1)]
@@ -51,8 +51,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔、加血（仅一次）；预设重载";
-    public override Version Version => new(2026, 3, 20, 6);   // 修复加血逻辑
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔、加血（仅玩家）；预设重载";
+    public override Version Version => new(2026, 3, 20, 7);   // 移除怪物加血，仅保留玩家治疗
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -69,7 +69,7 @@ public class Barrage : TerrariaPlugin
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
             HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [加血量] [加血目标]\n" +
-                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。加血目标：0=无，1=仅玩家，2=仅怪物，3=玩家和怪物。"
+                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。加血目标：1=仅玩家，3=玩家和怪物（怪物已无效），其他值无效。加血仅一次，治疗量固定。"
         });
 
         // 注册NPC中心指令
@@ -805,7 +805,7 @@ public class Barrage : TerrariaPlugin
                         if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                         {
                             totalSuccess++;
-                            ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnForThis, false); // 不治疗
+                            ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnForThis);
                             if (instantDestroy)
                             {
                                 Main.projectile[projIndex].active = false;
@@ -819,16 +819,16 @@ public class Barrage : TerrariaPlugin
             await tcs.Task;
         }
 
-        // 在生成原始弹幕后，执行一次治疗（如果启用）
+        // 在生成原始弹幕后，执行一次玩家治疗（如果启用）
         if (healAmount > 0 && healTarget > 0 && damageRadius > 0 && parentPositions.Count > 0)
         {
-            var tcsHeal = new TaskCompletionSource<bool>();
-            Main.QueueMainThreadAction(() =>
+            // 只治疗玩家
+            if (healTarget == 1 || healTarget == 3) // 1=仅玩家，3=玩家和怪物（怪物已忽略）
             {
-                try
+                var tcsHeal = new TaskCompletionSource<bool>();
+                Main.QueueMainThreadAction(() =>
                 {
-                    // 治疗玩家
-                    if (healTarget == 1 || healTarget == 3)
+                    try
                     {
                         foreach (TSPlayer player in TShock.Players)
                         {
@@ -842,27 +842,10 @@ public class Barrage : TerrariaPlugin
                             }
                         }
                     }
-
-                    // 治疗所有怪物
-                    if (healTarget == 2 || healTarget == 3)
-                    {
-                        for (int j = 0; j < Main.maxNPCs; j++)
-                        {
-                            NPC npc = Main.npc[j];
-                            if (npc.active)
-                            {
-                                float dist = Vector2.Distance(npc.Center, healCenter);
-                                if (dist <= damageRadius)
-                                {
-                                    npc.HealEffect(healAmount, false);
-                                }
-                            }
-                        }
-                    }
-                }
-                finally { tcsHeal.SetResult(true); }
-            });
-            await tcsHeal.Task;
+                    finally { tcsHeal.SetResult(true); }
+                });
+                await tcsHeal.Task;
+            }
         }
 
         // 当前层父本（用于分裂）
@@ -927,7 +910,7 @@ public class Barrage : TerrariaPlugin
                             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                             {
                                 totalSuccess++;
-                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0, false);
+                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
                                 if (instantDestroy)
                                 {
                                     Main.projectile[projIndex].active = false;
@@ -979,14 +962,14 @@ public class Barrage : TerrariaPlugin
                 string destroyInfo = instantDestroy ? "，[立即消失]" : "";
                 string intervalInfo = (splitInterval > 0) ? $"，间隔 {splitInterval}ms" : "";
                 string childInfo = (childProjectileId > 0) ? $"，子弹幕ID {childProjectileId}" : "";
-                string healInfo = (healAmount > 0 && healTarget > 0) ? $"，治疗 {healAmount} 目标 {healTarget}" : "";
+                string healInfo = (healAmount > 0 && healTarget > 0 && (healTarget == 1 || healTarget == 3)) ? $"，治疗玩家 {healAmount} 点生命" : "";
                 executor.SendSuccessMessage($"成功生成 {totalSuccess} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}{splitInfo}{originalInfo}{destroyInfo}{intervalInfo}{childInfo}{healInfo}");
             }
         });
     }
 
     // 辅助方法：应用范围效果（伤害、Buff、召唤）
-    private void ApplyAreaEffects(Vector2 spawnPos, int areaDamage, float damageRadius, int buffId, int buffDurationSec, int spawnNpcId, int spawnCount, bool heal)
+    private void ApplyAreaEffects(Vector2 spawnPos, int areaDamage, float damageRadius, int buffId, int buffDurationSec, int spawnNpcId, int spawnCount)
     {
         // 范围伤害
         if (areaDamage > 0 && damageRadius > 0)
