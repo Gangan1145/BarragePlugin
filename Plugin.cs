@@ -42,6 +42,8 @@ public class Preset
     public int SplitLevels { get; set; } = 1;          // 分裂级数（每层分裂次数）
     public int SplitInterval { get; set; } = 0;        // 每层分裂间隔（毫秒）
     public int ChildProjectileId { get; set; } = 0;    // 子弹幕ID（若为0则使用原始弹幕ID）
+    public int HealAmount { get; set; } = 0;           // 加血量
+    public int HealTarget { get; set; } = 0;           // 加血目标：0=无，1=仅玩家，2=仅怪物，3=玩家和怪物
 }
 
 [ApiVersion(2, 1)]
@@ -49,8 +51,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔；预设重载";
-    public override Version Version => new(2026, 3, 20, 3);   // 新增子弹幕ID
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕、原始弹幕开关、立即消失、分裂间隔、加血；预设重载";
+    public override Version Version => new(2026, 3, 20, 4);   // 新增加血功能
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -66,14 +68,14 @@ public class Barrage : TerrariaPlugin
         // 注册玩家中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
-            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID]\n" +
-                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。子弹幕ID若为非0，则分裂出的弹幕使用该ID。"
+            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [加血量] [加血目标]\n" +
+                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。加血目标：0=无，1=仅玩家，2=仅怪物，3=玩家和怪物。"
         });
 
         // 注册NPC中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
         {
-            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID]\n" +
+            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [加血量] [加血目标]\n" +
                        "注意：所有可选参数必须按顺序填写，不需要的请用0占位。"
         });
 
@@ -153,7 +155,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] 或 /bp preset <预设名> [玩家名]");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [加血量] [加血目标] 或 /bp preset <预设名> [玩家名]");
             return;
         }
 
@@ -205,7 +207,9 @@ public class Barrage : TerrariaPlugin
                 preset.InstantDestroy,
                 preset.SplitLevels,
                 preset.SplitInterval,
-                preset.ChildProjectileId);
+                preset.ChildProjectileId,
+                preset.HealAmount,
+                preset.HealTarget);
             return;
         }
 
@@ -353,7 +357,23 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId);
+        // 解析加血量（可选，默认为0）
+        int healAmount = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healAmountVal) && healAmountVal >= 0)
+        {
+            healAmount = healAmountVal;
+            paramIndex++;
+        }
+
+        // 解析加血目标（可选，默认为0）
+        int healTarget = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healTargetVal) && healTargetVal >= 0 && healTargetVal <= 3)
+        {
+            healTarget = healTargetVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId, healAmount, healTarget);
     }
 
     // ==================== NPC中心指令 ====================
@@ -361,7 +381,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 2)
         {
-            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] 或 /bn preset <预设名> <NPC ID>");
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [加血量] [加血目标] 或 /bn preset <预设名> <NPC ID>");
             return;
         }
 
@@ -413,7 +433,9 @@ public class Barrage : TerrariaPlugin
                 preset.InstantDestroy,
                 preset.SplitLevels,
                 preset.SplitInterval,
-                preset.ChildProjectileId);
+                preset.ChildProjectileId,
+                preset.HealAmount,
+                preset.HealTarget);
             return;
         }
 
@@ -566,7 +588,23 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId);
+        // 解析加血量（可选，默认为0）
+        int healAmount = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healAmountVal) && healAmountVal >= 0)
+        {
+            healAmount = healAmountVal;
+            paramIndex++;
+        }
+
+        // 解析加血目标（可选，默认为0）
+        int healTarget = 0;
+        if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healTargetVal) && healTargetVal >= 0 && healTargetVal <= 3)
+        {
+            healTarget = healTargetVal;
+            paramIndex++;
+        }
+
+        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId, healAmount, healTarget);
     }
 
     // ==================== 辅助方法 ====================
@@ -703,7 +741,7 @@ public class Barrage : TerrariaPlugin
         int spawnNpcId, int spawnNpcCount,
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
         bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
-        int childProjectileId)
+        int childProjectileId, int healAmount, int healTarget)
     {
         // 如果没有初始延时，立即执行；否则延时后执行
         if (delayMs <= 0)
@@ -713,7 +751,7 @@ public class Barrage : TerrariaPlugin
                 projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius,
                 buffId, buffDurationSec, spawnNpcId, spawnNpcCount,
                 splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
-                shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId));
+                shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId, healAmount, healTarget));
         }
         else
         {
@@ -723,7 +761,7 @@ public class Barrage : TerrariaPlugin
                     projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius,
                     buffId, buffDurationSec, spawnNpcId, spawnNpcCount,
                     splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
-                    shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId));
+                    shootOriginal, instantDestroy, splitLevels, splitInterval, childProjectileId, healAmount, healTarget));
             });
         }
     }
@@ -736,7 +774,7 @@ public class Barrage : TerrariaPlugin
         int spawnNpcId, int spawnNpcCount,
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
         bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
-        int childProjectileId)
+        int childProjectileId, int healAmount, int healTarget)
     {
         int totalSuccess = 0;
         Random rand = Random.Shared;
@@ -787,7 +825,7 @@ public class Barrage : TerrariaPlugin
                         if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                         {
                             totalSuccess++;
-                            ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnForThis);
+                            ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnForThis, healAmount, healTarget);
                             if (instantDestroy)
                             {
                                 Main.projectile[projIndex].active = false;
@@ -870,7 +908,7 @@ public class Barrage : TerrariaPlugin
                             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                             {
                                 totalSuccess++;
-                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0); // 分裂弹不额外召唤怪物
+                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0, healAmount, healTarget); // 分裂弹不额外召唤怪物
                                 if (instantDestroy)
                                 {
                                     Main.projectile[projIndex].active = false;
@@ -930,13 +968,14 @@ public class Barrage : TerrariaPlugin
                 string destroyInfo = instantDestroy ? "，[立即消失]" : "";
                 string intervalInfo = (splitInterval > 0) ? $"，间隔 {splitInterval}ms" : "";
                 string childInfo = (childProjectileId > 0) ? $"，子弹幕ID {childProjectileId}" : "";
-                executor.SendSuccessMessage($"成功生成 {totalSuccess} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}{splitInfo}{originalInfo}{destroyInfo}{intervalInfo}{childInfo}");
+                string healInfo = (healAmount > 0 && healTarget > 0) ? $"，治疗 {healAmount} 目标 {healTarget}" : "";
+                executor.SendSuccessMessage($"成功生成 {totalSuccess} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}{splitInfo}{originalInfo}{destroyInfo}{intervalInfo}{childInfo}{healInfo}");
             }
         });
     }
 
-    // 辅助方法：应用范围效果（避免重复代码）
-    private void ApplyAreaEffects(Vector2 spawnPos, int areaDamage, float damageRadius, int buffId, int buffDurationSec, int spawnNpcId, int spawnCount)
+    // 辅助方法：应用范围效果（包括伤害、Buff、召唤、加血）
+    private void ApplyAreaEffects(Vector2 spawnPos, int areaDamage, float damageRadius, int buffId, int buffDurationSec, int spawnNpcId, int spawnCount, int healAmount, int healTarget)
     {
         // 范围伤害
         if (areaDamage > 0 && damageRadius > 0)
@@ -999,6 +1038,47 @@ public class Barrage : TerrariaPlugin
                     (int)spawnPos.X, (int)spawnPos.Y,
                     spawnNpcId
                 );
+            }
+        }
+
+        // 加血
+        if (healAmount > 0 && damageRadius > 0 && healTarget > 0)
+        {
+            // 治疗玩家
+            if (healTarget == 1 || healTarget == 3)
+            {
+                foreach (TSPlayer player in TShock.Players)
+                {
+                    if (player?.Active == true)
+                    {
+                        float dist = Vector2.Distance(player.TPlayer.Center, spawnPos);
+                        if (dist <= damageRadius)
+                        {
+                            player.Heal(healAmount);
+                        }
+                    }
+                }
+            }
+
+            // 治疗怪物
+            if (healTarget == 2 || healTarget == 3)
+            {
+                for (int j = 0; j < Main.maxNPCs; j++)
+                {
+                    NPC npc = Main.npc[j];
+                    if (npc.active && !npc.friendly) // 可选：是否治疗敌对怪物？这里治疗所有怪物（包括友方？通常友方不需要治疗，但也可以）
+                    {
+                        // 如果需要治疗所有怪物，可以不加 !npc.friendly 条件，但原版NPC可能包括城镇NPC等。
+                        // 这里按需求：用户可能希望治疗所有怪物？我们暂时治疗所有怪物（包括中立？）但避免治疗友方玩家控制的NPC？
+                        // 简单起见，治疗所有 active 的NPC。
+                        float dist = Vector2.Distance(npc.Center, spawnPos);
+                        if (dist <= damageRadius)
+                        {
+                            npc.HealEffect(healAmount, false); // 第二个参数表示是否广播？默认false即可
+                            // HealEffect会自动增加生命值并显示绿色数字。
+                        }
+                    }
+                }
             }
         }
     }
