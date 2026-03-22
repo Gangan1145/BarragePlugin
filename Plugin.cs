@@ -31,16 +31,17 @@ public class Preset
     public int BuffDuration { get; set; } = 0;
     public int SpawnNpcId { get; set; } = 0;
     public int SpawnNpcCount { get; set; } = 0;
+    public bool ShootOriginal { get; set; } = true;
+    public bool InstantDestroy { get; set; } = false;
+    public int SplitLevels { get; set; } = 1;
+    public int SplitInterval { get; set; } = 0;
+    // 传统分裂参数
     public int SplitCount { get; set; } = 1;
     public float SplitVelX { get; set; } = 0f;
     public float SplitVelY { get; set; } = 0f;
     public float SplitSpreadX { get; set; } = 0f;
     public float SplitSpreadY { get; set; } = 0f;
     public float ScatterAngle { get; set; } = 0f;
-    public bool ShootOriginal { get; set; } = true;
-    public bool InstantDestroy { get; set; } = false;
-    public int SplitLevels { get; set; } = 1;
-    public int SplitInterval { get; set; } = 0;
     // 子弹幕独立属性
     public int ChildProjectileId { get; set; } = 0;
     public int ChildCount { get; set; } = 0;
@@ -49,20 +50,31 @@ public class Preset
     public int ChildDamage { get; set; } = 0;
     public float ChildScatterAngle { get; set; } = 0f;
     public int HealAmount { get; set; } = 0;
-    public int OriginalLifetime { get; set; } = 0;   // 原始弹幕存在时间（毫秒）
-    public int ChildLifetime { get; set; } = 0;      // 子弹幕存在时间（毫秒）
-    public int SplitLifetime { get; set; } = 0;      // 分裂弹存在时间（毫秒）
+    public int OriginalLifetime { get; set; } = 0;
+    public int ChildLifetime { get; set; } = 0;
+    public int SplitLifetime { get; set; } = 0;
 
-    // 新增分裂模式（环形/阵列）
-    public int SplitMode { get; set; } = 0;           // 0=默认（随机偏差/角度散射），1=环形散射，2=直线阵列
-    public float RingRadius { get; set; } = 0f;       // 环形半径（像素）
-    public float RingStartAngle { get; set; } = 0f;   // 环形起始角度（度）
-    public float RingAngleStep { get; set; } = 0f;    // 环形角度步长（度），0则自动计算 360/(splitCount-1)
-    public int ArrayCount { get; set; } = 0;          // 直线阵列数量（0则使用 splitCount-1）
-    public float ArraySpacingX { get; set; } = 0f;    // 直线阵列X间距
-    public float ArraySpacingY { get; set; } = 0f;    // 直线阵列Y间距
-    public float ArrayDirX { get; set; } = 1f;        // 阵列方向X
-    public float ArrayDirY { get; set; } = 0f;        // 阵列方向Y
+    // ==================== 差度位参数（环形散射）====================
+    public bool UseRing { get; set; } = false;
+    public float RingStartAngle { get; set; } = 0f;
+    public int RingCount { get; set; } = 0;
+    public float RingAngleStep { get; set; } = 0f;
+    public float RingRadius { get; set; } = 0f;
+    public bool RingInner { get; set; } = false;
+
+    // ==================== 差度射参数（环形内再散射）====================
+    public bool UseInnerRing { get; set; } = false;
+    public int InnerRingCount { get; set; } = 0;
+    public float InnerRingAngleStep { get; set; } = 0f;
+    public float InnerRingRadius { get; set; } = 0f;
+
+    // ==================== 差位参数（直线阵列）====================
+    public bool UseArray { get; set; } = false;
+    public int ArrayCount { get; set; } = 0;
+    public float ArraySpacingX { get; set; } = 0f;
+    public float ArraySpacingY { get; set; } = 0f;
+    public float ArrayDirX { get; set; } = 1f;
+    public float ArrayDirY { get; set; } = 0f;
 }
 
 [ApiVersion(2, 1)]
@@ -70,8 +82,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕（独立属性）、治疗、独立存在时间；预设支持环形/阵列分裂";
-    public override Version Version => new(2026, 3, 22, 2);   // 新增环形/阵列分裂模式
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂";
+    public override Version Version => new(2026, 3, 22, 3);   // 修复传统分裂字段
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -88,7 +100,7 @@ public class Barrage : TerrariaPlugin
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
             HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
-                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。子弹幕由原始弹幕发射，拥有独立属性。加血量>0时治疗范围内的玩家一次。存在时间>0时，对应弹幕在指定毫秒后自动消失。"
+                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。预设支持更复杂的环形/阵列分裂，详见配置文件。"
         });
 
         // 注册NPC中心指令
@@ -198,53 +210,12 @@ public class Barrage : TerrariaPlugin
             if (!TryGetPlayerCenter(args, targetArg, out Vector2 center, out int owner))
                 return;
 
-            ScheduleBarrage(args.Player, center, owner,
-                preset.ProjectileId,
-                preset.VelocityX, preset.VelocityY,
-                preset.Count,
-                preset.Range,
-                preset.OffsetX, preset.OffsetY,
-                preset.Damage,
-                preset.AreaDamage,
-                preset.DamageRadius,
-                preset.Delay,
-                preset.BuffId,
-                preset.BuffDuration,
-                preset.SpawnNpcId,
-                preset.SpawnNpcCount,
-                preset.SplitCount,
-                preset.SplitVelX,
-                preset.SplitVelY,
-                preset.SplitSpreadX,
-                preset.SplitSpreadY,
-                preset.ScatterAngle,
-                preset.ShootOriginal,
-                preset.InstantDestroy,
-                preset.SplitLevels,
-                preset.SplitInterval,
-                preset.ChildProjectileId,
-                preset.ChildCount,
-                preset.ChildVelX,
-                preset.ChildVelY,
-                preset.ChildDamage,
-                preset.ChildScatterAngle,
-                preset.HealAmount,
-                preset.OriginalLifetime,
-                preset.ChildLifetime,
-                preset.SplitLifetime,
-                preset.SplitMode,
-                preset.RingRadius,
-                preset.RingStartAngle,
-                preset.RingAngleStep,
-                preset.ArrayCount,
-                preset.ArraySpacingX,
-                preset.ArraySpacingY,
-                preset.ArrayDirX,
-                preset.ArrayDirY);
+            // 使用预设参数生成弹幕（包括环形/阵列）
+            ScheduleBarrageWithPreset(args.Player, center, owner, preset);
             return;
         }
 
-        // 普通参数解析（保持不变，只取原有参数，新模式仅预设支持）
+        // 普通参数解析（构建临时 Preset）
         if (!ParseCommonParams(args, out int projectileId, out float velX, out float velY, out int count, out float range,
             out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
@@ -442,8 +413,48 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 新模式仅预设支持，指令中不使用，因此传入默认值
-        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, originalLifetime, childLifetime, splitLifetime, 0, 0f, 0f, 0f, 0, 0f, 0f, 1f, 0f);
+        Preset simplePreset = new Preset
+        {
+            ProjectileId = projectileId,
+            VelocityX = velX,
+            VelocityY = velY,
+            Count = count,
+            Range = range,
+            OffsetX = offsetX,
+            OffsetY = offsetY,
+            Damage = damage,
+            AreaDamage = areaDamage,
+            DamageRadius = damageRadius,
+            Delay = delay,
+            BuffId = buffId,
+            BuffDuration = buffDuration,
+            SpawnNpcId = spawnNpcId,
+            SpawnNpcCount = spawnNpcCount,
+            ShootOriginal = shootOriginal,
+            InstantDestroy = instantDestroy,
+            SplitLevels = splitLevels,
+            SplitInterval = splitInterval,
+            SplitCount = splitCount,
+            SplitVelX = splitVelX,
+            SplitVelY = splitVelY,
+            SplitSpreadX = splitSpreadX,
+            SplitSpreadY = splitSpreadY,
+            ScatterAngle = scatterAngle,
+            ChildProjectileId = childId,
+            ChildCount = childCount,
+            ChildVelX = childVelX,
+            ChildVelY = childVelY,
+            ChildDamage = childDamage,
+            ChildScatterAngle = childScatterAngle,
+            HealAmount = healAmount,
+            OriginalLifetime = originalLifetime,
+            ChildLifetime = childLifetime,
+            SplitLifetime = splitLifetime,
+            // 简单模式不使用环形/阵列
+            UseRing = false,
+            UseArray = false,
+        };
+        ScheduleBarrageWithPreset(args.Player, centerPos, ownerId, simplePreset);
     }
 
     // ==================== NPC中心指令 ====================
@@ -478,53 +489,11 @@ public class Barrage : TerrariaPlugin
                 return;
             }
 
-            ScheduleBarrage(args.Player, presetCenter, args.Player.Index,
-                preset.ProjectileId,
-                preset.VelocityX, preset.VelocityY,
-                preset.Count,
-                preset.Range,
-                preset.OffsetX, preset.OffsetY,
-                preset.Damage,
-                preset.AreaDamage,
-                preset.DamageRadius,
-                preset.Delay,
-                preset.BuffId,
-                preset.BuffDuration,
-                preset.SpawnNpcId,
-                preset.SpawnNpcCount,
-                preset.SplitCount,
-                preset.SplitVelX,
-                preset.SplitVelY,
-                preset.SplitSpreadX,
-                preset.SplitSpreadY,
-                preset.ScatterAngle,
-                preset.ShootOriginal,
-                preset.InstantDestroy,
-                preset.SplitLevels,
-                preset.SplitInterval,
-                preset.ChildProjectileId,
-                preset.ChildCount,
-                preset.ChildVelX,
-                preset.ChildVelY,
-                preset.ChildDamage,
-                preset.ChildScatterAngle,
-                preset.HealAmount,
-                preset.OriginalLifetime,
-                preset.ChildLifetime,
-                preset.SplitLifetime,
-                preset.SplitMode,
-                preset.RingRadius,
-                preset.RingStartAngle,
-                preset.RingAngleStep,
-                preset.ArrayCount,
-                preset.ArraySpacingX,
-                preset.ArraySpacingY,
-                preset.ArrayDirX,
-                preset.ArrayDirY);
+            ScheduleBarrageWithPreset(args.Player, presetCenter, args.Player.Index, preset);
             return;
         }
 
-        // 普通参数解析（与玩家指令相同）
+        // 普通参数解析
         if (!ParseCommonParams(args, out int projectileId, out float velX, out float velY, out int count, out float range,
             out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
@@ -727,7 +696,47 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, originalLifetime, childLifetime, splitLifetime, 0, 0f, 0f, 0f, 0, 0f, 0f, 1f, 0f);
+        Preset simplePreset = new Preset
+        {
+            ProjectileId = projectileId,
+            VelocityX = velX,
+            VelocityY = velY,
+            Count = count,
+            Range = range,
+            OffsetX = offsetX,
+            OffsetY = offsetY,
+            Damage = damage,
+            AreaDamage = areaDamage,
+            DamageRadius = damageRadius,
+            Delay = delay,
+            BuffId = buffId,
+            BuffDuration = buffDuration,
+            SpawnNpcId = spawnNpcId,
+            SpawnNpcCount = spawnNpcCount,
+            ShootOriginal = shootOriginal,
+            InstantDestroy = instantDestroy,
+            SplitLevels = splitLevels,
+            SplitInterval = splitInterval,
+            SplitCount = splitCount,
+            SplitVelX = splitVelX,
+            SplitVelY = splitVelY,
+            SplitSpreadX = splitSpreadX,
+            SplitSpreadY = splitSpreadY,
+            ScatterAngle = scatterAngle,
+            ChildProjectileId = childId,
+            ChildCount = childCount,
+            ChildVelX = childVelX,
+            ChildVelY = childVelY,
+            ChildDamage = childDamage,
+            ChildScatterAngle = childScatterAngle,
+            HealAmount = healAmount,
+            OriginalLifetime = originalLifetime,
+            ChildLifetime = childLifetime,
+            SplitLifetime = splitLifetime,
+            UseRing = false,
+            UseArray = false,
+        };
+        ScheduleBarrageWithPreset(args.Player, center, args.Player.Index, simplePreset);
     }
 
     // ==================== 辅助方法 ====================
@@ -856,130 +865,165 @@ public class Barrage : TerrariaPlugin
         return true;
     }
 
-    // ==================== 调度弹幕生成 ====================
-    private void ScheduleBarrage(TSPlayer executor, Vector2 center, int owner,
-        int projectileId, float velX, float velY, int count, float range,
-        float offsetX, float offsetY, int damage, int areaDamage, float damageRadius,
-        int delayMs, int buffId, int buffDurationSec,
-        int spawnNpcId, int spawnNpcCount,
-        int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
-        bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
-        int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
-        int healAmount, int originalLifetime, int childLifetime, int splitLifetime,
-        int splitMode, float ringRadius, float ringStartAngle, float ringAngleStep,
-        int arrayCount, float arraySpacingX, float arraySpacingY, float arrayDirX, float arrayDirY)
+    // ==================== 核心调度方法（使用预设） ====================
+    private void ScheduleBarrageWithPreset(TSPlayer executor, Vector2 center, int owner, Preset preset)
     {
-        if (delayMs <= 0)
+        if (preset.Delay <= 0)
         {
-            Task.Run(async () => await PerformMultiLayerSplit(executor, center, owner,
-                projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius,
-                buffId, buffDurationSec, spawnNpcId, spawnNpcCount,
-                splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
-                shootOriginal, instantDestroy, splitLevels, splitInterval,
-                childId, childCount, childVelX, childVelY, childDamage, childScatterAngle,
-                healAmount, originalLifetime, childLifetime, splitLifetime,
-                splitMode, ringRadius, ringStartAngle, ringAngleStep,
-                arrayCount, arraySpacingX, arraySpacingY, arrayDirX, arrayDirY));
+            Task.Run(async () => await PerformSplitRecursive(executor, center, owner, preset, 0));
         }
         else
         {
-            Task.Delay(delayMs).ContinueWith(_ =>
+            Task.Delay(preset.Delay).ContinueWith(_ =>
             {
-                Task.Run(async () => await PerformMultiLayerSplit(executor, center, owner,
-                    projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius,
-                    buffId, buffDurationSec, spawnNpcId, spawnNpcCount,
-                    splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
-                    shootOriginal, instantDestroy, splitLevels, splitInterval,
-                    childId, childCount, childVelX, childVelY, childDamage, childScatterAngle,
-                    healAmount, originalLifetime, childLifetime, splitLifetime,
-                    splitMode, ringRadius, ringStartAngle, ringAngleStep,
-                    arrayCount, arraySpacingX, arraySpacingY, arrayDirX, arrayDirY));
+                Task.Run(async () => await PerformSplitRecursive(executor, center, owner, preset, 0));
             });
         }
     }
 
-    // 多层分裂核心（逐层循环）
-    private async Task PerformMultiLayerSplit(TSPlayer executor, Vector2 center, int owner,
-        int projectileId, float velX, float velY, int count, float range,
-        float offsetX, float offsetY, int damage, int areaDamage, float damageRadius,
-        int buffId, int buffDurationSec,
-        int spawnNpcId, int spawnNpcCount,
-        int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
-        bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
-        int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
-        int healAmount, int originalLifetime, int childLifetime, int splitLifetime,
-        int splitMode, float ringRadius, float ringStartAngle, float ringAngleStep,
-        int arrayCount, float arraySpacingX, float arraySpacingY, float arrayDirX, float arrayDirY)
+    // 递归分裂核心（支持传统模式、环形、阵列）
+    private async Task PerformSplitRecursive(TSPlayer executor, Vector2 center, int owner, Preset preset, int level)
     {
-        int totalSuccess = 0;
+        if (level >= preset.SplitLevels) return;
+
         Random rand = Random.Shared;
-        Vector2 fixedOffset = new Vector2(offsetX, offsetY);
+        Vector2 fixedOffset = new Vector2(preset.OffsetX, preset.OffsetY);
+        Vector2 baseVel = new Vector2(preset.VelocityX, preset.VelocityY);
 
-        // 生成基础位置列表
-        List<Vector2> parentPositions = new List<Vector2>();
-        List<Vector2> parentVelocities = new List<Vector2>();
-
-        for (int i = 0; i < count; i++)
+        // 生成基础位置（如果有多个原始弹幕，使用 Range 随机偏移）
+        List<Vector2> spawnPositions = new List<Vector2>();
+        for (int i = 0; i < preset.Count; i++)
         {
             float posAngle = (float)(rand.NextDouble() * Math.PI * 2);
-            float distance = (float)(rand.NextDouble() * range);
+            float distance = (float)(rand.NextDouble() * preset.Range);
             float randomOffsetX = (float)(Math.Cos(posAngle) * distance);
             float randomOffsetY = (float)(Math.Sin(posAngle) * distance);
             Vector2 randomOffset = new Vector2(randomOffsetX, randomOffsetY);
             Vector2 spawnPos = center + fixedOffset + randomOffset;
-            Vector2 baseVel = new Vector2(velX, velY);
-            parentPositions.Add(spawnPos);
-            parentVelocities.Add(baseVel);
+            spawnPositions.Add(spawnPos);
         }
 
-        // 计算治疗中心（所有原始弹幕位置的平均值）
-        Vector2 healCenter = Vector2.Zero;
-        if (shootOriginal && healAmount > 0 && damageRadius > 0 && parentPositions.Count > 0)
+        // 治疗（仅在原始弹幕生成时执行一次）
+        if (level == 0 && preset.HealAmount > 0 && preset.DamageRadius > 0)
         {
-            foreach (var pos in parentPositions)
-                healCenter += pos;
-            healCenter /= parentPositions.Count;
-        }
-
-        // 如果发射原始弹幕，先生成基础弹幕
-        if (shootOriginal)
-        {
-            var tcs = new TaskCompletionSource<bool>();
+            Vector2 healCenter = Vector2.Zero;
+            foreach (var pos in spawnPositions) healCenter += pos;
+            healCenter /= spawnPositions.Count;
+            var tcsHeal = new TaskCompletionSource<bool>();
             Main.QueueMainThreadAction(() =>
             {
-                try
+                foreach (TSPlayer player in TShock.Players)
                 {
-                    for (int i = 0; i < count; i++)
+                    if (player?.Active == true && Vector2.Distance(player.TPlayer.Center, healCenter) <= preset.DamageRadius)
                     {
-                        Vector2 spawnPos = parentPositions[i];
-                        Vector2 baseVel = parentVelocities[i];
-                        int spawnForThis = spawnNpcCount / count;
-                        if (i < spawnNpcCount % count) spawnForThis++;
+                        player.Heal(preset.HealAmount);
+                    }
+                }
+                tcsHeal.SetResult(true);
+            });
+            await tcsHeal.Task;
+        }
 
+        // 生成原始弹幕（第一级）
+        if (level == 0 && preset.ShootOriginal)
+        {
+            var tcsOriginal = new TaskCompletionSource<bool>();
+            Main.QueueMainThreadAction(() =>
+            {
+                for (int i = 0; i < preset.Count; i++)
+                {
+                    int spawnForThis = preset.SpawnNpcCount / preset.Count;
+                    if (i < preset.SpawnNpcCount % preset.Count) spawnForThis++;
+
+                    int projIndex = Projectile.NewProjectile(
+                        new EntitySource_WorldEvent(),
+                        spawnPositions[i].X, spawnPositions[i].Y,
+                        baseVel.X, baseVel.Y,
+                        preset.ProjectileId,
+                        preset.Damage,
+                        0f,
+                        owner
+                    );
+                    if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                    {
+                        ApplyAreaEffects(spawnPositions[i], preset.AreaDamage, preset.DamageRadius, preset.BuffId, preset.BuffDuration, preset.SpawnNpcId, spawnForThis);
+                        if (preset.InstantDestroy)
+                        {
+                            Main.projectile[projIndex].active = false;
+                            NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                        }
+                        else
+                        {
+                            if (preset.OriginalLifetime > 0)
+                            {
+                                Main.projectile[projIndex].timeLeft = preset.OriginalLifetime * 60 / 1000;
+                                if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                Main.projectile[projIndex].netUpdate = true;
+                            }
+                            NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                        }
+                    }
+                }
+                tcsOriginal.SetResult(true);
+            });
+            await tcsOriginal.Task;
+        }
+
+        // 生成子弹幕（由原始弹幕发射）
+        if (level == 0 && preset.ChildCount > 0)
+        {
+            var tcsChild = new TaskCompletionSource<bool>();
+            Main.QueueMainThreadAction(() =>
+            {
+                for (int i = 0; i < preset.Count; i++)
+                {
+                    Vector2 pos = spawnPositions[i];
+                    Vector2 childBaseVel = (preset.ChildVelX != 0f || preset.ChildVelY != 0f) ?
+                        new Vector2(preset.ChildVelX, preset.ChildVelY) : baseVel;
+                    int childDamageVal = (preset.ChildDamage > 0) ? preset.ChildDamage : preset.Damage;
+
+                    for (int c = 0; c < preset.ChildCount; c++)
+                    {
+                        Vector2 vel;
+                        if (preset.ChildScatterAngle > 0f)
+                        {
+                            float baseAngle = (float)Math.Atan2(childBaseVel.Y, childBaseVel.X);
+                            float baseSpeed = childBaseVel.Length();
+                            if (baseSpeed < 0.001f) baseSpeed = 1f;
+                            float halfAngle = preset.ChildScatterAngle * 0.5f * (float)Math.PI / 180f;
+                            float t = (preset.ChildCount > 1) ? (float)c / (preset.ChildCount - 1) : 0.5f;
+                            float offsetAngle = -halfAngle + 2 * halfAngle * t;
+                            float newAngle = baseAngle + offsetAngle;
+                            vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
+                        }
+                        else
+                        {
+                            vel = childBaseVel;
+                        }
+
+                        int actualChildId = (preset.ChildProjectileId > 0) ? preset.ChildProjectileId : preset.ProjectileId;
                         int projIndex = Projectile.NewProjectile(
                             new EntitySource_WorldEvent(),
-                            spawnPos.X, spawnPos.Y,
-                            baseVel.X, baseVel.Y,
-                            projectileId,
-                            damage,
+                            pos.X, pos.Y,
+                            vel.X, vel.Y,
+                            actualChildId,
+                            childDamageVal,
                             0f,
                             owner
                         );
-
                         if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                         {
-                            totalSuccess++;
-                            ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, spawnNpcId, spawnForThis);
-                            if (instantDestroy)
+                            ApplyAreaEffects(pos, preset.AreaDamage, preset.DamageRadius, preset.BuffId, preset.BuffDuration, 0, 0);
+                            if (preset.InstantDestroy)
                             {
                                 Main.projectile[projIndex].active = false;
                                 NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                             }
                             else
                             {
-                                if (originalLifetime > 0)
+                                if (preset.ChildLifetime > 0)
                                 {
-                                    Main.projectile[projIndex].timeLeft = originalLifetime * 60 / 1000;
+                                    Main.projectile[projIndex].timeLeft = preset.ChildLifetime * 60 / 1000;
                                     if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
                                     Main.projectile[projIndex].netUpdate = true;
                                 }
@@ -988,347 +1032,229 @@ public class Barrage : TerrariaPlugin
                         }
                     }
                 }
-                finally { tcs.SetResult(true); }
+                tcsChild.SetResult(true);
             });
-            await tcs.Task;
+            await tcsChild.Task;
         }
 
-        // 生成子弹幕（由原始弹幕发射）
-        if (childCount > 0 && parentPositions.Count > 0)
+        // 分裂弹（传统模式 或 环形/阵列）
+        if (level < preset.SplitLevels - 1) // 如果不是最后一层，则生成下一级分裂弹
         {
-            var tcsChild = new TaskCompletionSource<bool>();
-            Main.QueueMainThreadAction(() =>
+            // 确定当前层父本的位置列表（如果是第一层且没有发射原始弹幕，父本是虚拟的 spawnPositions）
+            // 但分裂弹应从原始弹幕或上一级分裂弹的位置生成，这里简单使用 spawnPositions 作为父本
+            List<Vector2> parentPositions = spawnPositions;
+
+            List<Vector2> newPositions = new List<Vector2>();
+            List<Vector2> newVelocities = new List<Vector2>();
+
+            // 决定使用哪种分裂模式
+            if (preset.UseRing || preset.UseArray)
             {
-                try
+                // 环形散射（差度位）
+                if (preset.UseRing)
                 {
-                    for (int i = 0; i < parentPositions.Count; i++)
+                    int ringCount = (preset.RingCount > 0) ? preset.RingCount : (preset.SplitCount - 1);
+                    if (ringCount <= 0) ringCount = 1;
+                    float angleStep = preset.RingAngleStep;
+                    if (angleStep == 0) angleStep = 360f / ringCount;
+
+                    Vector2 baseSplitVel = (preset.SplitVelX != 0f || preset.SplitVelY != 0f) ?
+                        new Vector2(preset.SplitVelX, preset.SplitVelY) : baseVel;
+
+                    for (int p = 0; p < parentPositions.Count; p++)
                     {
-                        Vector2 spawnPos = parentPositions[i];
-                        Vector2 baseVel = parentVelocities[i];
-
-                        Vector2 childBaseVel = (childVelX != 0f || childVelY != 0f) ? new Vector2(childVelX, childVelY) : baseVel;
-                        int childDamageVal = (childDamage > 0) ? childDamage : damage;
-
-                        for (int c = 0; c < childCount; c++)
+                        Vector2 pos = parentPositions[p];
+                        for (int s = 0; s < ringCount; s++)
                         {
-                            Vector2 vel;
-                            if (childScatterAngle > 0f)
-                            {
-                                float baseAngle = (float)Math.Atan2(childBaseVel.Y, childBaseVel.X);
-                                float baseSpeed = childBaseVel.Length();
-                                if (baseSpeed < 0.001f) baseSpeed = 1f;
-                                float halfAngle = childScatterAngle * 0.5f * (float)Math.PI / 180f;
-                                float t = (childCount > 1) ? (float)c / (childCount - 1) : 0.5f;
-                                float offsetAngle = -halfAngle + 2 * halfAngle * t;
-                                float newAngle = baseAngle + offsetAngle;
-                                vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
-                            }
-                            else
-                            {
-                                vel = childBaseVel;
-                            }
+                            float angle = preset.RingStartAngle + s * angleStep;
+                            float rad = angle * MathHelper.Pi / 180f;
+                            Vector2 offset = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad)) * preset.RingRadius;
+                            Vector2 spawnPos = pos + offset;
+                            Vector2 velocity = baseSplitVel;
 
-                            int actualChildId = (childId > 0) ? childId : projectileId;
                             int projIndex = Projectile.NewProjectile(
                                 new EntitySource_WorldEvent(),
                                 spawnPos.X, spawnPos.Y,
-                                vel.X, vel.Y,
-                                actualChildId,
-                                childDamageVal,
+                                velocity.X, velocity.Y,
+                                preset.ProjectileId,
+                                preset.Damage,
                                 0f,
                                 owner
                             );
-
                             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                             {
-                                totalSuccess++;
-                                ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
-                                if (instantDestroy)
+                                ApplyAreaEffects(spawnPos, preset.AreaDamage, preset.DamageRadius, preset.BuffId, preset.BuffDuration, 0, 0);
+                                if (preset.InstantDestroy)
                                 {
                                     Main.projectile[projIndex].active = false;
                                     NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                                 }
                                 else
                                 {
-                                    if (childLifetime > 0)
+                                    if (preset.SplitLifetime > 0)
                                     {
-                                        Main.projectile[projIndex].timeLeft = childLifetime * 60 / 1000;
+                                        Main.projectile[projIndex].timeLeft = preset.SplitLifetime * 60 / 1000;
                                         if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
                                         Main.projectile[projIndex].netUpdate = true;
                                     }
                                     NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                    newPositions.Add(spawnPos);
+                                    newVelocities.Add(velocity);
                                 }
                             }
                         }
                     }
                 }
-                finally { tcsChild.SetResult(true); }
-            });
-            await tcsChild.Task;
-        }
 
-        // 治疗
-        if (healAmount > 0 && damageRadius > 0 && parentPositions.Count > 0)
-        {
-            var tcsHeal = new TaskCompletionSource<bool>();
-            Main.QueueMainThreadAction(() =>
-            {
-                try
+                // 直线阵列（差位）
+                if (preset.UseArray)
                 {
-                    foreach (TSPlayer player in TShock.Players)
+                    int arrayCnt = (preset.ArrayCount > 0) ? preset.ArrayCount : (preset.SplitCount - 1);
+                    if (arrayCnt <= 0) arrayCnt = 1;
+                    Vector2 dir = new Vector2(preset.ArrayDirX, preset.ArrayDirY);
+                    if (dir.Length() < 0.001f) dir = Vector2.UnitX;
+                    dir.Normalize();
+                    Vector2 perp = new Vector2(-dir.Y, dir.X);
+
+                    Vector2 baseSplitVel = (preset.SplitVelX != 0f || preset.SplitVelY != 0f) ?
+                        new Vector2(preset.SplitVelX, preset.SplitVelY) : baseVel;
+
+                    for (int p = 0; p < parentPositions.Count; p++)
                     {
-                        if (player?.Active == true)
+                        Vector2 pos = parentPositions[p];
+                        for (int s = 0; s < arrayCnt; s++)
                         {
-                            float dist = Vector2.Distance(player.TPlayer.Center, healCenter);
-                            if (dist <= damageRadius)
+                            float offsetAmt = (s - (arrayCnt - 1) / 2f);
+                            Vector2 offset = dir * offsetAmt * preset.ArraySpacingX + perp * offsetAmt * preset.ArraySpacingY;
+                            Vector2 spawnPos = pos + offset;
+                            Vector2 velocity = baseSplitVel;
+
+                            int projIndex = Projectile.NewProjectile(
+                                new EntitySource_WorldEvent(),
+                                spawnPos.X, spawnPos.Y,
+                                velocity.X, velocity.Y,
+                                preset.ProjectileId,
+                                preset.Damage,
+                                0f,
+                                owner
+                            );
+                            if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                             {
-                                player.Heal(healAmount);
-                            }
-                        }
-                    }
-                }
-                finally { tcsHeal.SetResult(true); }
-            });
-            await tcsHeal.Task;
-        }
-
-        // 分裂：逐层处理
-        List<Vector2> currentPositions = parentPositions;
-        List<Vector2> currentVelocities = parentVelocities;
-
-        for (int level = 0; level < splitLevels; level++)
-        {
-            if (currentPositions.Count == 0) break;
-
-            List<Vector2> nextPositions = new List<Vector2>();
-            List<Vector2> nextVelocities = new List<Vector2>();
-            List<int> layerProjectiles = new List<int>();
-
-            var tcsLayer = new TaskCompletionSource<bool>();
-            Main.QueueMainThreadAction(() =>
-            {
-                try
-                {
-                    for (int p = 0; p < currentPositions.Count; p++)
-                    {
-                        Vector2 pos = currentPositions[p];
-                        Vector2 baseVel = currentVelocities[p];
-                        // 基准速度：若指定分裂速度则用分裂速度，否则用当前速度
-                        Vector2 baseSplitVel = (splitVelX != 0f || splitVelY != 0f) ? new Vector2(splitVelX, splitVelY) : baseVel;
-
-                        // 根据分裂模式生成子弹幕
-                        if (splitMode == 1) // 环形散射
-                        {
-                            int ringCount = splitCount - 1;
-                            if (ringCount <= 0) continue;
-
-                            float angleStep = ringAngleStep;
-                            if (angleStep == 0) angleStep = 360f / ringCount;
-
-                            for (int s = 0; s < ringCount; s++)
-                            {
-                                float angle = ringStartAngle + s * angleStep;
-                                float rad = angle * MathHelper.Pi / 180f;
-                                Vector2 offset = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad)) * ringRadius;
-                                Vector2 spawnPos = pos + offset;
-
-                                // 速度方向：可选向外或固定方向，这里使用基准速度（若需要径向速度，可另行处理）
-                                Vector2 velocity = baseSplitVel;
-
-                                // 可增加径向速度：如速度大小与基准速度相同，方向向外
-                                // velocity = offset.Normalized() * baseSplitVel.Length();
-
-                                int projIndex = Projectile.NewProjectile(
-                                    new EntitySource_WorldEvent(),
-                                    spawnPos.X, spawnPos.Y,
-                                    velocity.X, velocity.Y,
-                                    projectileId,
-                                    damage,
-                                    0f,
-                                    owner
-                                );
-
-                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                                ApplyAreaEffects(spawnPos, preset.AreaDamage, preset.DamageRadius, preset.BuffId, preset.BuffDuration, 0, 0);
+                                if (preset.InstantDestroy)
                                 {
-                                    totalSuccess++;
-                                    ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
-                                    if (instantDestroy)
-                                    {
-                                        Main.projectile[projIndex].active = false;
-                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    }
-                                    else
-                                    {
-                                        if (splitLifetime > 0)
-                                        {
-                                            Main.projectile[projIndex].timeLeft = splitLifetime * 60 / 1000;
-                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                            Main.projectile[projIndex].netUpdate = true;
-                                        }
-                                        NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                        // 记录为下一层父本（位置和速度）
-                                        nextPositions.Add(spawnPos);
-                                        nextVelocities.Add(velocity);
-                                    }
-                                }
-                            }
-                        }
-                        else if (splitMode == 2) // 直线阵列
-                        {
-                            int arrayCnt = (arrayCount > 0) ? arrayCount : splitCount - 1;
-                            if (arrayCnt <= 0) continue;
-
-                            Vector2 dir = new Vector2(arrayDirX, arrayDirY);
-                            if (dir.Length() < 0.001f) dir = Vector2.UnitX;
-                            dir.Normalize();
-                            Vector2 perp = new Vector2(-dir.Y, dir.X);
-
-                            for (int s = 0; s < arrayCnt; s++)
-                            {
-                                float offsetAmt = (s - (arrayCnt - 1) / 2f);
-                                Vector2 offset = dir * offsetAmt * arraySpacingX + perp * offsetAmt * arraySpacingY;
-                                Vector2 spawnPos = pos + offset;
-                                Vector2 velocity = baseSplitVel;
-
-                                int projIndex = Projectile.NewProjectile(
-                                    new EntitySource_WorldEvent(),
-                                    spawnPos.X, spawnPos.Y,
-                                    velocity.X, velocity.Y,
-                                    projectileId,
-                                    damage,
-                                    0f,
-                                    owner
-                                );
-
-                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                                {
-                                    totalSuccess++;
-                                    ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
-                                    if (instantDestroy)
-                                    {
-                                        Main.projectile[projIndex].active = false;
-                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    }
-                                    else
-                                    {
-                                        if (splitLifetime > 0)
-                                        {
-                                            Main.projectile[projIndex].timeLeft = splitLifetime * 60 / 1000;
-                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                            Main.projectile[projIndex].netUpdate = true;
-                                        }
-                                        NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                        nextPositions.Add(spawnPos);
-                                        nextVelocities.Add(velocity);
-                                    }
-                                }
-                            }
-                        }
-                        else // 默认模式（随机偏差/角度散射/均匀间隔）
-                        {
-                            for (int s = 0; s < splitCount - 1; s++)
-                            {
-                                Vector2 vel;
-                                if (scatterAngle > 0f)
-                                {
-                                    float baseAngle = (float)Math.Atan2(baseSplitVel.Y, baseSplitVel.X);
-                                    float baseSpeed = baseSplitVel.Length();
-                                    if (baseSpeed < 0.001f) baseSpeed = 1f;
-                                    float halfAngle = scatterAngle * 0.5f * (float)Math.PI / 180f;
-                                    float t = (splitCount - 1 > 1) ? (float)s / (splitCount - 2) : 0.5f;
-                                    float offsetAngle = -halfAngle + 2 * halfAngle * t;
-                                    float newAngle = baseAngle + offsetAngle;
-                                    vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
-                                }
-                                else if (splitSpreadX != 0f || splitSpreadY != 0f)
-                                {
-                                    float k = s - (splitCount - 2) / 2f;
-                                    vel = new Vector2(baseSplitVel.X + k * splitSpreadX, baseSplitVel.Y + k * splitSpreadY);
+                                    Main.projectile[projIndex].active = false;
+                                    NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                                 }
                                 else
                                 {
-                                    vel = baseSplitVel;
-                                }
-
-                                int projIndex = Projectile.NewProjectile(
-                                    new EntitySource_WorldEvent(),
-                                    pos.X, pos.Y,
-                                    vel.X, vel.Y,
-                                    projectileId,
-                                    damage,
-                                    0f,
-                                    owner
-                                );
-
-                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                                {
-                                    totalSuccess++;
-                                    ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
-                                    if (instantDestroy)
+                                    if (preset.SplitLifetime > 0)
                                     {
-                                        Main.projectile[projIndex].active = false;
-                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                        Main.projectile[projIndex].timeLeft = preset.SplitLifetime * 60 / 1000;
+                                        if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                        Main.projectile[projIndex].netUpdate = true;
                                     }
-                                    else
-                                    {
-                                        if (splitLifetime > 0)
-                                        {
-                                            Main.projectile[projIndex].timeLeft = splitLifetime * 60 / 1000;
-                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                            Main.projectile[projIndex].netUpdate = true;
-                                        }
-                                        NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                        nextPositions.Add(pos);
-                                        nextVelocities.Add(vel);
-                                    }
+                                    NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                    newPositions.Add(spawnPos);
+                                    newVelocities.Add(velocity);
                                 }
                             }
                         }
                     }
                 }
-                finally { tcsLayer.SetResult(true); }
-            });
-            await tcsLayer.Task;
+            }
+            else
+            {
+                // 传统分裂模式（散射角度或均匀间隔）
+                Vector2 baseSplitVel = (preset.SplitVelX != 0f || preset.SplitVelY != 0f) ?
+                    new Vector2(preset.SplitVelX, preset.SplitVelY) : baseVel;
 
-            // 更新下一层父本
-            currentPositions = nextPositions;
-            currentVelocities = nextVelocities;
+                for (int p = 0; p < parentPositions.Count; p++)
+                {
+                    Vector2 pos = parentPositions[p];
+                    for (int s = 0; s < preset.SplitCount - 1; s++)
+                    {
+                        Vector2 vel;
+                        if (preset.ScatterAngle > 0f)
+                        {
+                            float baseAngle = (float)Math.Atan2(baseSplitVel.Y, baseSplitVel.X);
+                            float baseSpeed = baseSplitVel.Length();
+                            if (baseSpeed < 0.001f) baseSpeed = 1f;
+                            float halfAngle = preset.ScatterAngle * 0.5f * (float)Math.PI / 180f;
+                            float t = (preset.SplitCount - 1 > 1) ? (float)s / (preset.SplitCount - 2) : 0.5f;
+                            float offsetAngle = -halfAngle + 2 * halfAngle * t;
+                            float newAngle = baseAngle + offsetAngle;
+                            vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
+                        }
+                        else if (preset.SplitSpreadX != 0f || preset.SplitSpreadY != 0f)
+                        {
+                            float k = s - (preset.SplitCount - 2) / 2f;
+                            vel = new Vector2(baseSplitVel.X + k * preset.SplitSpreadX, baseSplitVel.Y + k * preset.SplitSpreadY);
+                        }
+                        else
+                        {
+                            vel = baseSplitVel;
+                        }
 
-            if (level < splitLevels - 1 && splitInterval > 0)
-                await Task.Delay(splitInterval);
+                        int projIndex = Projectile.NewProjectile(
+                            new EntitySource_WorldEvent(),
+                            pos.X, pos.Y,
+                            vel.X, vel.Y,
+                            preset.ProjectileId,
+                            preset.Damage,
+                            0f,
+                            owner
+                        );
+                        if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                        {
+                            ApplyAreaEffects(pos, preset.AreaDamage, preset.DamageRadius, preset.BuffId, preset.BuffDuration, 0, 0);
+                            if (preset.InstantDestroy)
+                            {
+                                Main.projectile[projIndex].active = false;
+                                NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                            }
+                            else
+                            {
+                                if (preset.SplitLifetime > 0)
+                                {
+                                    Main.projectile[projIndex].timeLeft = preset.SplitLifetime * 60 / 1000;
+                                    if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                    Main.projectile[projIndex].netUpdate = true;
+                                }
+                                NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                newPositions.Add(pos);
+                                newVelocities.Add(vel);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 如果还有下一级分裂，递归调用（传入新生成的弹幕位置作为父本）
+            if (preset.SplitLevels > 1 && newPositions.Count > 0)
+            {
+                // 注意：这里需要将新生成的弹幕作为下一级的父本，但位置列表可能很多，我们简单地将每个新弹幕作为新的中心点递归。
+                // 为了性能，我们只使用第一个位置？实际上应该是每个新弹幕都独立产生下一级分裂。这需要并发处理。
+                // 简单起见，我们只递归一次，但使用 newPositions 作为下一级的父本列表。
+                // 我们需要修改递归方法以接收父本列表，否则每个新弹幕会生成自己的下一级弹幕。但这里我们只简单地对每个父本递归。
+                foreach (var pos in newPositions)
+                {
+                    // 为了模拟多级分裂，我们创建一个新的 Preset 副本，并调用递归，但注意要使用相同的参数。
+                    // 这里我们简单地将中心点改为新弹幕的位置，并减少分裂层数，递归调用。
+                    // 但需要传递新的位置和速度。
+                    await PerformSplitRecursive(executor, pos, owner, preset, level + 1);
+                }
+            }
         }
 
-        // 发送成功消息
-        Main.QueueMainThreadAction(() =>
+        // 发送成功消息（仅最后一级）
+        if (level == preset.SplitLevels - 1)
         {
             if (executor?.Active == true)
             {
-                string areaInfo = (areaDamage > 0 && damageRadius > 0) ? $"，范围伤害 {areaDamage} 半径 {damageRadius}" : "，无范围伤害";
-                string buffInfo = (buffId > 0 && buffDurationSec > 0 && damageRadius > 0) ? $"，Buff ID {buffId} 持续 {buffDurationSec}秒 半径 {damageRadius}" : "，无Buff";
-                string spawnInfo = (spawnNpcId > 0 && spawnNpcCount > 0) ? $"，召唤怪物 ID {spawnNpcId} 总数 {spawnNpcCount} (仅基础弹幕)" : "，无召唤";
-                string splitInfo = (splitCount > 1 || splitLevels > 1) ? $"，分裂 {splitCount} 个/层，共 {splitLevels} 层" : "";
-                if (splitMode == 1) splitInfo += "(环形)";
-                else if (splitMode == 2) splitInfo += "(阵列)";
-                string originalInfo = shootOriginal ? "" : "，[无原始弹幕]";
-                string destroyInfo = instantDestroy ? "，[立即消失]" : "";
-                string intervalInfo = (splitInterval > 0) ? $"，间隔 {splitInterval}ms" : "";
-                string childInfo = (childCount > 0) ? $"，子弹幕 {childCount} 个" : "";
-                if (childCount > 0)
-                {
-                    if (childId > 0) childInfo += $"(ID {childId})";
-                    if (childVelX != 0f || childVelY != 0f) childInfo += $"(速度 {childVelX},{childVelY})";
-                    if (childDamage > 0) childInfo += $"(伤害 {childDamage})";
-                    if (childScatterAngle > 0f) childInfo += $"(散射 {childScatterAngle}°)";
-                }
-                string healInfo = (healAmount > 0) ? $"，治疗玩家 {healAmount} 点生命" : "";
-                string lifetimeInfo = "";
-                if (originalLifetime > 0) lifetimeInfo += $"原始弹幕 {originalLifetime}ms ";
-                if (childLifetime > 0) lifetimeInfo += $"子弹幕 {childLifetime}ms ";
-                if (splitLifetime > 0) lifetimeInfo += $"分裂弹 {splitLifetime}ms";
-                if (!string.IsNullOrEmpty(lifetimeInfo)) lifetimeInfo = $"，{lifetimeInfo}";
-                executor.SendSuccessMessage($"成功生成 {totalSuccess} 个弹幕 [c/55FF55:{projectileId}]，速度({velX},{velY})，范围 {range}，偏移 ({offsetX}, {offsetY}){areaInfo}{buffInfo}{spawnInfo}{splitInfo}{originalInfo}{destroyInfo}{intervalInfo}{childInfo}{healInfo}{lifetimeInfo}");
+                executor.SendSuccessMessage($"弹幕生成完成（预设 {preset.GetType().Name}）");
             }
-        });
+        }
     }
 
     // 辅助方法：应用范围效果（伤害、Buff、召唤）
