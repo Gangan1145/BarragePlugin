@@ -83,7 +83,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂";
-    public override Version Version => new(2026, 3, 22, 3);   // 修复传统分裂字段
+    public override Version Version => new(2026, 3, 23, 0);   // 新增预设列表功能
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -100,14 +100,16 @@ public class Barrage : TerrariaPlugin
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
             HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
-                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。预设支持更复杂的环形/阵列分裂，详见配置文件。"
+                       "或 /bp preset <预设名> [玩家名]\n" +
+                       "或 /bp preset list"
         });
 
         // 注册NPC中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
         {
             HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
-                       "注意：所有可选参数必须按顺序填写，不需要的请用0占位。"
+                       "或 /bn preset <预设名> <NPC ID>\n" +
+                       "或 /bn preset list"
         });
 
         // 注册重载指令
@@ -186,7 +188,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bp preset <预设名> [玩家名]");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
             return;
         }
 
@@ -195,7 +197,14 @@ public class Barrage : TerrariaPlugin
         {
             if (args.Parameters.Count < 2)
             {
-                args.Player.SendErrorMessage("用法：/bp preset <预设名> [玩家名]");
+                args.Player.SendErrorMessage("用法：/bp preset <预设名> [玩家名] 或 /bp preset list");
+                return;
+            }
+
+            // 处理列表命令
+            if (args.Parameters[1].Equals("list", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowPresetList(args.Player);
                 return;
             }
 
@@ -210,7 +219,6 @@ public class Barrage : TerrariaPlugin
             if (!TryGetPlayerCenter(args, targetArg, out Vector2 center, out int owner))
                 return;
 
-            // 使用预设参数生成弹幕（包括环形/阵列）
             ScheduleBarrageWithPreset(args.Player, center, owner, preset);
             return;
         }
@@ -450,7 +458,6 @@ public class Barrage : TerrariaPlugin
             OriginalLifetime = originalLifetime,
             ChildLifetime = childLifetime,
             SplitLifetime = splitLifetime,
-            // 简单模式不使用环形/阵列
             UseRing = false,
             UseArray = false,
         };
@@ -462,16 +469,23 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 2)
         {
-            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bn preset <预设名> <NPC ID>");
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
             return;
         }
 
         // 处理预设子命令
         if (args.Parameters[0].Equals("preset", StringComparison.OrdinalIgnoreCase))
         {
-            if (args.Parameters.Count < 3)
+            if (args.Parameters.Count < 2)
             {
-                args.Player.SendErrorMessage("用法：/bn preset <预设名> <NPC ID>");
+                args.Player.SendErrorMessage("用法：/bn preset <预设名> <NPC ID> 或 /bn preset list");
+                return;
+            }
+
+            // 处理列表命令
+            if (args.Parameters[1].Equals("list", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowPresetList(args.Player);
                 return;
             }
 
@@ -479,6 +493,12 @@ public class Barrage : TerrariaPlugin
             if (!Presets.TryGetValue(presetName, out Preset preset))
             {
                 args.Player.SendErrorMessage($"未找到预设 '{presetName}'。");
+                return;
+            }
+
+            if (args.Parameters.Count < 3)
+            {
+                args.Player.SendErrorMessage("用法：/bn preset <预设名> <NPC ID>");
                 return;
             }
 
@@ -740,6 +760,19 @@ public class Barrage : TerrariaPlugin
     }
 
     // ==================== 辅助方法 ====================
+    private void ShowPresetList(TSPlayer player)
+    {
+        if (Presets.Count == 0)
+        {
+            player.SendInfoMessage("[弹幕插件] 当前没有可用的预设。");
+            return;
+        }
+
+        var presetNames = Presets.Keys.ToList();
+        var message = "预设列表: " + string.Join(", ", presetNames);
+        player.SendInfoMessage(message);
+    }
+
     private bool TryGetPlayerCenter(CommandArgs args, string targetArg, out Vector2 center, out int owner)
     {
         center = Vector2.Zero;
@@ -1233,15 +1266,8 @@ public class Barrage : TerrariaPlugin
             // 如果还有下一级分裂，递归调用（传入新生成的弹幕位置作为父本）
             if (preset.SplitLevels > 1 && newPositions.Count > 0)
             {
-                // 注意：这里需要将新生成的弹幕作为下一级的父本，但位置列表可能很多，我们简单地将每个新弹幕作为新的中心点递归。
-                // 为了性能，我们只使用第一个位置？实际上应该是每个新弹幕都独立产生下一级分裂。这需要并发处理。
-                // 简单起见，我们只递归一次，但使用 newPositions 作为下一级的父本列表。
-                // 我们需要修改递归方法以接收父本列表，否则每个新弹幕会生成自己的下一级弹幕。但这里我们只简单地对每个父本递归。
                 foreach (var pos in newPositions)
                 {
-                    // 为了模拟多级分裂，我们创建一个新的 Preset 副本，并调用递归，但注意要使用相同的参数。
-                    // 这里我们简单地将中心点改为新弹幕的位置，并减少分裂层数，递归调用。
-                    // 但需要传递新的位置和速度。
                     await PerformSplitRecursive(executor, pos, owner, preset, level + 1);
                 }
             }
