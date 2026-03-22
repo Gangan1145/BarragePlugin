@@ -49,10 +49,20 @@ public class Preset
     public int ChildDamage { get; set; } = 0;
     public float ChildScatterAngle { get; set; } = 0f;
     public int HealAmount { get; set; } = 0;
-    // 独立存在时间（毫秒）
-    public int OriginalLifetime { get; set; } = 0;   // 原始弹幕存在时间
-    public int ChildLifetime { get; set; } = 0;      // 子弹幕存在时间
-    public int SplitLifetime { get; set; } = 0;      // 分裂弹存在时间
+    public int OriginalLifetime { get; set; } = 0;   // 原始弹幕存在时间（毫秒）
+    public int ChildLifetime { get; set; } = 0;      // 子弹幕存在时间（毫秒）
+    public int SplitLifetime { get; set; } = 0;      // 分裂弹存在时间（毫秒）
+
+    // 新增分裂模式（环形/阵列）
+    public int SplitMode { get; set; } = 0;           // 0=默认（随机偏差/角度散射），1=环形散射，2=直线阵列
+    public float RingRadius { get; set; } = 0f;       // 环形半径（像素）
+    public float RingStartAngle { get; set; } = 0f;   // 环形起始角度（度）
+    public float RingAngleStep { get; set; } = 0f;    // 环形角度步长（度），0则自动计算 360/(splitCount-1)
+    public int ArrayCount { get; set; } = 0;          // 直线阵列数量（0则使用 splitCount-1）
+    public float ArraySpacingX { get; set; } = 0f;    // 直线阵列X间距
+    public float ArraySpacingY { get; set; } = 0f;    // 直线阵列Y间距
+    public float ArrayDirX { get; set; } = 1f;        // 阵列方向X
+    public float ArrayDirY { get; set; } = 0f;        // 阵列方向Y
 }
 
 [ApiVersion(2, 1)]
@@ -60,8 +70,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕（独立属性）、治疗、独立存在时间；预设重载";
-    public override Version Version => new(2026, 3, 22, 1);   // 独立存在时间
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、多层分裂、子弹幕（独立属性）、治疗、独立存在时间；预设支持环形/阵列分裂";
+    public override Version Version => new(2026, 3, 22, 2);   // 新增环形/阵列分裂模式
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -221,11 +231,20 @@ public class Barrage : TerrariaPlugin
                 preset.HealAmount,
                 preset.OriginalLifetime,
                 preset.ChildLifetime,
-                preset.SplitLifetime);
+                preset.SplitLifetime,
+                preset.SplitMode,
+                preset.RingRadius,
+                preset.RingStartAngle,
+                preset.RingAngleStep,
+                preset.ArrayCount,
+                preset.ArraySpacingX,
+                preset.ArraySpacingY,
+                preset.ArrayDirX,
+                preset.ArrayDirY);
             return;
         }
 
-        // 普通参数解析
+        // 普通参数解析（保持不变，只取原有参数，新模式仅预设支持）
         if (!ParseCommonParams(args, out int projectileId, out float velX, out float velY, out int count, out float range,
             out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
@@ -353,7 +372,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 子弹幕参数
         int childId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childIdVal))
         {
@@ -424,7 +442,8 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, originalLifetime, childLifetime, splitLifetime);
+        // 新模式仅预设支持，指令中不使用，因此传入默认值
+        ScheduleBarrage(args.Player, centerPos, ownerId, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, originalLifetime, childLifetime, splitLifetime, 0, 0f, 0f, 0f, 0, 0f, 0f, 1f, 0f);
     }
 
     // ==================== NPC中心指令 ====================
@@ -492,11 +511,20 @@ public class Barrage : TerrariaPlugin
                 preset.HealAmount,
                 preset.OriginalLifetime,
                 preset.ChildLifetime,
-                preset.SplitLifetime);
+                preset.SplitLifetime,
+                preset.SplitMode,
+                preset.RingRadius,
+                preset.RingStartAngle,
+                preset.RingAngleStep,
+                preset.ArrayCount,
+                preset.ArraySpacingX,
+                preset.ArraySpacingY,
+                preset.ArrayDirX,
+                preset.ArrayDirY);
             return;
         }
 
-        // 普通参数解析
+        // 普通参数解析（与玩家指令相同）
         if (!ParseCommonParams(args, out int projectileId, out float velX, out float velY, out int count, out float range,
             out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
@@ -629,7 +657,6 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 子弹幕参数
         int childId = 0;
         if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childIdVal))
         {
@@ -700,7 +727,7 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, originalLifetime, childLifetime, splitLifetime);
+        ScheduleBarrage(args.Player, center, args.Player.Index, projectileId, velX, velY, count, range, offsetX, offsetY, damage, areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId, childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, originalLifetime, childLifetime, splitLifetime, 0, 0f, 0f, 0f, 0, 0f, 0f, 1f, 0f);
     }
 
     // ==================== 辅助方法 ====================
@@ -838,7 +865,9 @@ public class Barrage : TerrariaPlugin
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
         bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
         int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
-        int healAmount, int originalLifetime, int childLifetime, int splitLifetime)
+        int healAmount, int originalLifetime, int childLifetime, int splitLifetime,
+        int splitMode, float ringRadius, float ringStartAngle, float ringAngleStep,
+        int arrayCount, float arraySpacingX, float arraySpacingY, float arrayDirX, float arrayDirY)
     {
         if (delayMs <= 0)
         {
@@ -848,7 +877,9 @@ public class Barrage : TerrariaPlugin
                 splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
                 shootOriginal, instantDestroy, splitLevels, splitInterval,
                 childId, childCount, childVelX, childVelY, childDamage, childScatterAngle,
-                healAmount, originalLifetime, childLifetime, splitLifetime));
+                healAmount, originalLifetime, childLifetime, splitLifetime,
+                splitMode, ringRadius, ringStartAngle, ringAngleStep,
+                arrayCount, arraySpacingX, arraySpacingY, arrayDirX, arrayDirY));
         }
         else
         {
@@ -860,7 +891,9 @@ public class Barrage : TerrariaPlugin
                     splitCount, splitVelX, splitVelY, splitSpreadX, splitSpreadY, scatterAngle,
                     shootOriginal, instantDestroy, splitLevels, splitInterval,
                     childId, childCount, childVelX, childVelY, childDamage, childScatterAngle,
-                    healAmount, originalLifetime, childLifetime, splitLifetime));
+                    healAmount, originalLifetime, childLifetime, splitLifetime,
+                    splitMode, ringRadius, ringStartAngle, ringAngleStep,
+                    arrayCount, arraySpacingX, arraySpacingY, arrayDirX, arrayDirY));
             });
         }
     }
@@ -874,7 +907,9 @@ public class Barrage : TerrariaPlugin
         int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
         bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
         int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
-        int healAmount, int originalLifetime, int childLifetime, int splitLifetime)
+        int healAmount, int originalLifetime, int childLifetime, int splitLifetime,
+        int splitMode, float ringRadius, float ringStartAngle, float ringAngleStep,
+        int arrayCount, float arraySpacingX, float arraySpacingY, float arrayDirX, float arrayDirY)
     {
         int totalSuccess = 0;
         Random rand = Random.Shared;
@@ -942,11 +977,11 @@ public class Barrage : TerrariaPlugin
                             }
                             else
                             {
-                                // 设置原始弹幕存在时间
                                 if (originalLifetime > 0)
                                 {
                                     Main.projectile[projIndex].timeLeft = originalLifetime * 60 / 1000;
                                     if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                    Main.projectile[projIndex].netUpdate = true;
                                 }
                                 NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                             }
@@ -971,13 +1006,9 @@ public class Barrage : TerrariaPlugin
                         Vector2 spawnPos = parentPositions[i];
                         Vector2 baseVel = parentVelocities[i];
 
-                        // 子弹幕基准速度：如果未指定则使用原始速度
                         Vector2 childBaseVel = (childVelX != 0f || childVelY != 0f) ? new Vector2(childVelX, childVelY) : baseVel;
-
-                        // 子弹幕伤害：如果未指定则继承原始伤害
                         int childDamageVal = (childDamage > 0) ? childDamage : damage;
 
-                        // 子弹幕散布
                         for (int c = 0; c < childCount; c++)
                         {
                             Vector2 vel;
@@ -1019,11 +1050,11 @@ public class Barrage : TerrariaPlugin
                                 }
                                 else
                                 {
-                                    // 设置子弹幕存在时间
                                     if (childLifetime > 0)
                                     {
                                         Main.projectile[projIndex].timeLeft = childLifetime * 60 / 1000;
                                         if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                        Main.projectile[projIndex].netUpdate = true;
                                     }
                                     NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                                 }
@@ -1036,7 +1067,7 @@ public class Barrage : TerrariaPlugin
             await tcsChild.Task;
         }
 
-        // 在生成原始弹幕后，执行一次治疗（如果启用）
+        // 治疗
         if (healAmount > 0 && damageRadius > 0 && parentPositions.Count > 0)
         {
             var tcsHeal = new TaskCompletionSource<bool>();
@@ -1061,11 +1092,10 @@ public class Barrage : TerrariaPlugin
             await tcsHeal.Task;
         }
 
-        // 当前层父本（用于分裂）
+        // 分裂：逐层处理
         List<Vector2> currentPositions = parentPositions;
         List<Vector2> currentVelocities = parentVelocities;
 
-        // 逐层分裂
         for (int level = 0; level < splitLevels; level++)
         {
             if (currentPositions.Count == 0) break;
@@ -1083,64 +1113,174 @@ public class Barrage : TerrariaPlugin
                     {
                         Vector2 pos = currentPositions[p];
                         Vector2 baseVel = currentVelocities[p];
+                        // 基准速度：若指定分裂速度则用分裂速度，否则用当前速度
                         Vector2 baseSplitVel = (splitVelX != 0f || splitVelY != 0f) ? new Vector2(splitVelX, splitVelY) : baseVel;
 
-                        for (int s = 0; s < splitCount - 1; s++)
+                        // 根据分裂模式生成子弹幕
+                        if (splitMode == 1) // 环形散射
                         {
-                            Vector2 vel;
-                            if (scatterAngle > 0f)
-                            {
-                                float baseAngle = (float)Math.Atan2(baseSplitVel.Y, baseSplitVel.X);
-                                float baseSpeed = baseSplitVel.Length();
-                                if (baseSpeed < 0.001f) baseSpeed = 1f;
-                                float halfAngle = scatterAngle * 0.5f * (float)Math.PI / 180f;
-                                float t = (splitCount - 1 > 1) ? (float)s / (splitCount - 2) : 0.5f;
-                                float offsetAngle = -halfAngle + 2 * halfAngle * t;
-                                float newAngle = baseAngle + offsetAngle;
-                                vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
-                            }
-                            else if (splitSpreadX != 0f || splitSpreadY != 0f)
-                            {
-                                float k = s - (splitCount - 2) / 2f;
-                                vel = new Vector2(baseSplitVel.X + k * splitSpreadX, baseSplitVel.Y + k * splitSpreadY);
-                            }
-                            else
-                            {
-                                vel = baseSplitVel;
-                            }
+                            int ringCount = splitCount - 1;
+                            if (ringCount <= 0) continue;
 
-                            int actualProjectileId = projectileId; // 分裂弹使用原始ID（不覆盖）
-                            int projIndex = Projectile.NewProjectile(
-                                new EntitySource_WorldEvent(),
-                                pos.X, pos.Y,
-                                vel.X, vel.Y,
-                                actualProjectileId,
-                                damage,
-                                0f,
-                                owner
-                            );
+                            float angleStep = ringAngleStep;
+                            if (angleStep == 0) angleStep = 360f / ringCount;
 
-                            if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                            for (int s = 0; s < ringCount; s++)
                             {
-                                totalSuccess++;
-                                ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
-                                if (instantDestroy)
+                                float angle = ringStartAngle + s * angleStep;
+                                float rad = angle * MathHelper.Pi / 180f;
+                                Vector2 offset = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad)) * ringRadius;
+                                Vector2 spawnPos = pos + offset;
+
+                                // 速度方向：可选向外或固定方向，这里使用基准速度（若需要径向速度，可另行处理）
+                                Vector2 velocity = baseSplitVel;
+
+                                // 可增加径向速度：如速度大小与基准速度相同，方向向外
+                                // velocity = offset.Normalized() * baseSplitVel.Length();
+
+                                int projIndex = Projectile.NewProjectile(
+                                    new EntitySource_WorldEvent(),
+                                    spawnPos.X, spawnPos.Y,
+                                    velocity.X, velocity.Y,
+                                    projectileId,
+                                    damage,
+                                    0f,
+                                    owner
+                                );
+
+                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                                 {
-                                    Main.projectile[projIndex].active = false;
-                                    NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                    totalSuccess++;
+                                    ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
+                                    if (instantDestroy)
+                                    {
+                                        Main.projectile[projIndex].active = false;
+                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                    }
+                                    else
+                                    {
+                                        if (splitLifetime > 0)
+                                        {
+                                            Main.projectile[projIndex].timeLeft = splitLifetime * 60 / 1000;
+                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                            Main.projectile[projIndex].netUpdate = true;
+                                        }
+                                        NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                        // 记录为下一层父本（位置和速度）
+                                        nextPositions.Add(spawnPos);
+                                        nextVelocities.Add(velocity);
+                                    }
+                                }
+                            }
+                        }
+                        else if (splitMode == 2) // 直线阵列
+                        {
+                            int arrayCnt = (arrayCount > 0) ? arrayCount : splitCount - 1;
+                            if (arrayCnt <= 0) continue;
+
+                            Vector2 dir = new Vector2(arrayDirX, arrayDirY);
+                            if (dir.Length() < 0.001f) dir = Vector2.UnitX;
+                            dir.Normalize();
+                            Vector2 perp = new Vector2(-dir.Y, dir.X);
+
+                            for (int s = 0; s < arrayCnt; s++)
+                            {
+                                float offsetAmt = (s - (arrayCnt - 1) / 2f);
+                                Vector2 offset = dir * offsetAmt * arraySpacingX + perp * offsetAmt * arraySpacingY;
+                                Vector2 spawnPos = pos + offset;
+                                Vector2 velocity = baseSplitVel;
+
+                                int projIndex = Projectile.NewProjectile(
+                                    new EntitySource_WorldEvent(),
+                                    spawnPos.X, spawnPos.Y,
+                                    velocity.X, velocity.Y,
+                                    projectileId,
+                                    damage,
+                                    0f,
+                                    owner
+                                );
+
+                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                                {
+                                    totalSuccess++;
+                                    ApplyAreaEffects(spawnPos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
+                                    if (instantDestroy)
+                                    {
+                                        Main.projectile[projIndex].active = false;
+                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                    }
+                                    else
+                                    {
+                                        if (splitLifetime > 0)
+                                        {
+                                            Main.projectile[projIndex].timeLeft = splitLifetime * 60 / 1000;
+                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                            Main.projectile[projIndex].netUpdate = true;
+                                        }
+                                        NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                        nextPositions.Add(spawnPos);
+                                        nextVelocities.Add(velocity);
+                                    }
+                                }
+                            }
+                        }
+                        else // 默认模式（随机偏差/角度散射/均匀间隔）
+                        {
+                            for (int s = 0; s < splitCount - 1; s++)
+                            {
+                                Vector2 vel;
+                                if (scatterAngle > 0f)
+                                {
+                                    float baseAngle = (float)Math.Atan2(baseSplitVel.Y, baseSplitVel.X);
+                                    float baseSpeed = baseSplitVel.Length();
+                                    if (baseSpeed < 0.001f) baseSpeed = 1f;
+                                    float halfAngle = scatterAngle * 0.5f * (float)Math.PI / 180f;
+                                    float t = (splitCount - 1 > 1) ? (float)s / (splitCount - 2) : 0.5f;
+                                    float offsetAngle = -halfAngle + 2 * halfAngle * t;
+                                    float newAngle = baseAngle + offsetAngle;
+                                    vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
+                                }
+                                else if (splitSpreadX != 0f || splitSpreadY != 0f)
+                                {
+                                    float k = s - (splitCount - 2) / 2f;
+                                    vel = new Vector2(baseSplitVel.X + k * splitSpreadX, baseSplitVel.Y + k * splitSpreadY);
                                 }
                                 else
                                 {
-                                    // 设置分裂弹存在时间
-                                    if (splitLifetime > 0)
+                                    vel = baseSplitVel;
+                                }
+
+                                int projIndex = Projectile.NewProjectile(
+                                    new EntitySource_WorldEvent(),
+                                    pos.X, pos.Y,
+                                    vel.X, vel.Y,
+                                    projectileId,
+                                    damage,
+                                    0f,
+                                    owner
+                                );
+
+                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                                {
+                                    totalSuccess++;
+                                    ApplyAreaEffects(pos, areaDamage, damageRadius, buffId, buffDurationSec, 0, 0);
+                                    if (instantDestroy)
                                     {
-                                        Main.projectile[projIndex].timeLeft = splitLifetime * 60 / 1000;
-                                        if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                        Main.projectile[projIndex].active = false;
+                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                                     }
-                                    NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    // 记录到下一层父本
-                                    nextPositions.Add(pos);
-                                    nextVelocities.Add(vel);
+                                    else
+                                    {
+                                        if (splitLifetime > 0)
+                                        {
+                                            Main.projectile[projIndex].timeLeft = splitLifetime * 60 / 1000;
+                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                            Main.projectile[projIndex].netUpdate = true;
+                                        }
+                                        NetMessage.SendData((int)PacketTypes.ProjectileNew, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                                        nextPositions.Add(pos);
+                                        nextVelocities.Add(vel);
+                                    }
                                 }
                             }
                         }
@@ -1167,6 +1307,8 @@ public class Barrage : TerrariaPlugin
                 string buffInfo = (buffId > 0 && buffDurationSec > 0 && damageRadius > 0) ? $"，Buff ID {buffId} 持续 {buffDurationSec}秒 半径 {damageRadius}" : "，无Buff";
                 string spawnInfo = (spawnNpcId > 0 && spawnNpcCount > 0) ? $"，召唤怪物 ID {spawnNpcId} 总数 {spawnNpcCount} (仅基础弹幕)" : "，无召唤";
                 string splitInfo = (splitCount > 1 || splitLevels > 1) ? $"，分裂 {splitCount} 个/层，共 {splitLevels} 层" : "";
+                if (splitMode == 1) splitInfo += "(环形)";
+                else if (splitMode == 2) splitInfo += "(阵列)";
                 string originalInfo = shootOriginal ? "" : "，[无原始弹幕]";
                 string destroyInfo = instantDestroy ? "，[立即消失]" : "";
                 string intervalInfo = (splitInterval > 0) ? $"，间隔 {splitInterval}ms" : "";
