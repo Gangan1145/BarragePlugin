@@ -44,7 +44,7 @@ public class ChildProjectile
 public class SplitProjectile
 {
     [JsonProperty("是否触发")] public bool 是否触发 { get; set; } = true;
-    [JsonProperty("分裂次数")] public int 分裂次数 { get; set; } = 1;   // 重命名，功能为递归分裂层数
+    [JsonProperty("分裂次数")] public int 分裂次数 { get; set; } = 1;
     [JsonProperty("分裂间隔(ms)")] public int 分裂间隔 { get; set; } = 0;
     [JsonProperty("每层分裂个数")] public int 每层分裂个数 { get; set; } = 1;
     [JsonProperty("分裂速度X")] public float 分裂速度X { get; set; } = 0f;
@@ -54,6 +54,7 @@ public class SplitProjectile
     [JsonProperty("散射角度")] public float 散射角度 { get; set; } = 0f;
     [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
 
+    // 环形散射参数
     [JsonProperty("启用环形")] public bool 启用环形 { get; set; } = false;
     [JsonProperty("环形起始角度")] public float 环形起始角度 { get; set; } = 0f;
     [JsonProperty("环形数量")] public int 环形数量 { get; set; } = 0;
@@ -61,11 +62,13 @@ public class SplitProjectile
     [JsonProperty("环形半径")] public float 环形半径 { get; set; } = 0f;
     [JsonProperty("环形内嵌套")] public bool 环形内嵌套 { get; set; } = false;
 
+    // 内层环形参数
     [JsonProperty("启用内层环形")] public bool 启用内层环形 { get; set; } = false;
     [JsonProperty("内层环形数量")] public int 内层环形数量 { get; set; } = 0;
     [JsonProperty("内层环形角度步长")] public float 内层环形角度步长 { get; set; } = 0f;
     [JsonProperty("内层环形半径")] public float 内层环形半径 { get; set; } = 0f;
 
+    // 直线阵列参数
     [JsonProperty("启用阵列")] public bool 启用阵列 { get; set; } = false;
     [JsonProperty("阵列数量")] public int 阵列数量 { get; set; } = 0;
     [JsonProperty("阵列X间距")] public float 阵列X间距 { get; set; } = 0f;
@@ -99,7 +102,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关";
-    public override Version Version => new(2026, 3, 24, 2);   // 修复延迟和不消失，重命名分裂级数→分裂次数
+    public override Version Version => new(2026, 3, 24, 3);   // 重构分裂逻辑
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -999,12 +1002,28 @@ public class Barrage : TerrariaPlugin
     // ==================== 核心调度方法 ====================
     private void ScheduleBarrageWithPreset(TSPlayer executor, Vector2 center, int owner, Preset preset)
     {
-        Task.Run(async () =>
+        Task.Run(() =>
         {
             List<int> allProjectiles = new List<int>();
-            await PerformSplitRecursive(executor, center, owner, preset, 0, allProjectiles);
-            
-            // 统一同步所有弹幕（确保存在时间设置被客户端接收）
+            // 先处理原始弹幕和子弹幕
+            if (preset.发射原始)
+            {
+                GenerateOriginal(executor, center, owner, preset, allProjectiles);
+            }
+            if (preset.子弹幕.是否触发 && preset.子弹幕.数量 > 0)
+            {
+                GenerateChild(executor, center, owner, preset, allProjectiles);
+            }
+
+            // 再处理分裂弹（多层）
+            if (preset.分裂.是否触发 && preset.分裂.分裂次数 > 0 && preset.分裂.每层分裂个数 > 1)
+            {
+                // 分裂从原始弹幕位置开始
+                List<Vector2> parentPositions = GetOriginalPositions(center, preset);
+                GenerateSplit(executor, parentPositions, owner, preset, allProjectiles, 0);
+            }
+
+            // 统一同步所有弹幕
             Main.QueueMainThreadAction(() =>
             {
                 foreach (int idx in allProjectiles)
@@ -1019,17 +1038,17 @@ public class Barrage : TerrariaPlugin
         });
     }
 
-    // 递归分裂核心，收集所有生成的弹幕索引
-    private async Task<int> PerformSplitRecursive(TSPlayer executor, Vector2 center, int owner, Preset preset, int level, List<int> allProjectiles)
+    // 生成原始弹幕（治疗也在此处处理）
+    private void GenerateOriginal(TSPlayer executor, Vector2 center, int owner, Preset preset, List<int> allProjectiles)
     {
-        if (level >= preset.分裂.分裂次数) return 0;
-
         Random rand = Random.Shared;
         Vector2 fixedOffset = new Vector2(preset.原始.X轴偏移, preset.原始.Y轴偏移);
         Vector2 baseVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
 
-        // 生成基础位置
+        // 治疗中心计算
+        Vector2 healCenter = Vector2.Zero;
         List<Vector2> spawnPositions = new List<Vector2>();
+
         for (int i = 0; i < preset.原始.数量; i++)
         {
             float posAngle = (float)(rand.NextDouble() * Math.PI * 2);
@@ -1039,17 +1058,13 @@ public class Barrage : TerrariaPlugin
             Vector2 randomOffset = new Vector2(randomOffsetX, randomOffsetY);
             Vector2 spawnPos = center + fixedOffset + randomOffset;
             spawnPositions.Add(spawnPos);
+            healCenter += spawnPos;
         }
-
-        int totalSpawned = 0;
+        if (spawnPositions.Count > 0) healCenter /= spawnPositions.Count;
 
         // 治疗
-        if (level == 0 && preset.加血量 > 0 && preset.伤害半径 > 0)
+        if (preset.加血量 > 0 && preset.伤害半径 > 0)
         {
-            Vector2 healCenter = Vector2.Zero;
-            foreach (var pos in spawnPositions) healCenter += pos;
-            healCenter /= spawnPositions.Count;
-            var tcsHeal = new TaskCompletionSource<bool>();
             Main.QueueMainThreadAction(() =>
             {
                 foreach (TSPlayer player in TShock.Players)
@@ -1059,288 +1074,169 @@ public class Barrage : TerrariaPlugin
                         player.Heal(preset.加血量);
                     }
                 }
-                tcsHeal.SetResult(true);
             });
-            await tcsHeal.Task;
         }
 
         // 生成原始弹幕
-        if (level == 0 && preset.发射原始)
+        for (int i = 0; i < preset.原始.数量; i++)
         {
-            var tcsOriginal = new TaskCompletionSource<bool>();
-            Main.QueueMainThreadAction(() =>
-            {
-                for (int i = 0; i < preset.原始.数量; i++)
-                {
-                    int spawnForThis = preset.召唤总数 / preset.原始.数量;
-                    if (i < preset.召唤总数 % preset.原始.数量) spawnForThis++;
+            int spawnForThis = preset.召唤总数 / preset.原始.数量;
+            if (i < preset.召唤总数 % preset.原始.数量) spawnForThis++;
 
-                    int projIndex = Projectile.NewProjectile(
-                        new EntitySource_WorldEvent(),
-                        spawnPositions[i].X, spawnPositions[i].Y,
-                        baseVel.X, baseVel.Y,
-                        preset.原始.弹幕ID,
-                        preset.原始.伤害,
-                        0f,
-                        owner
-                    );
-                    if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                    {
-                        totalSpawned++;
-                        allProjectiles.Add(projIndex);
-                        ApplyAreaEffects(spawnPositions[i], preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, preset.召唤怪物ID, spawnForThis);
-                        if (preset.立即消失)
-                        {
-                            Main.projectile[projIndex].active = false;
-                            NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                        }
-                        else
-                        {
-                            if (preset.原始.存在时间 > 0)
-                            {
-                                Main.projectile[projIndex].timeLeft = preset.原始.存在时间 * 60 / 1000;
-                                if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                Main.projectile[projIndex].netUpdate = true;
-                            }
-                            // 稍后统一同步
-                        }
-                    }
+            int projIndex = Projectile.NewProjectile(
+                new EntitySource_WorldEvent(),
+                spawnPositions[i].X, spawnPositions[i].Y,
+                baseVel.X, baseVel.Y,
+                preset.原始.弹幕ID,
+                preset.原始.伤害,
+                0f,
+                owner
+            );
+            if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+            {
+                allProjectiles.Add(projIndex);
+                ApplyAreaEffects(spawnPositions[i], preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, preset.召唤怪物ID, spawnForThis);
+                if (preset.立即消失)
+                {
+                    Main.projectile[projIndex].active = false;
+                    NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                 }
-                tcsOriginal.SetResult(true);
-            });
-            await tcsOriginal.Task;
+                else if (preset.原始.存在时间 > 0)
+                {
+                    Main.projectile[projIndex].timeLeft = preset.原始.存在时间 * 60 / 1000;
+                    if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                    Main.projectile[projIndex].netUpdate = true;
+                }
+            }
         }
+    }
 
-        // 生成子弹幕
-        if (level == 0 && preset.子弹幕.是否触发 && preset.子弹幕.数量 > 0)
+    // 生成子弹幕
+    private void GenerateChild(TSPlayer executor, Vector2 center, int owner, Preset preset, List<int> allProjectiles)
+    {
+        Random rand = Random.Shared;
+        Vector2 fixedOffset = new Vector2(preset.原始.X轴偏移, preset.原始.Y轴偏移);
+        Vector2 baseVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
+
+        for (int i = 0; i < preset.原始.数量; i++)
         {
-            var tcsChild = new TaskCompletionSource<bool>();
-            Main.QueueMainThreadAction(() =>
+            float posAngle = (float)(rand.NextDouble() * Math.PI * 2);
+            float distance = (float)(rand.NextDouble() * preset.原始.散布范围);
+            float randomOffsetX = (float)(Math.Cos(posAngle) * distance);
+            float randomOffsetY = (float)(Math.Sin(posAngle) * distance);
+            Vector2 randomOffset = new Vector2(randomOffsetX, randomOffsetY);
+            Vector2 spawnPos = center + fixedOffset + randomOffset;
+
+            Vector2 childBaseVel = (preset.子弹幕.速度X != 0f || preset.子弹幕.速度Y != 0f) ?
+                new Vector2(preset.子弹幕.速度X, preset.子弹幕.速度Y) : baseVel;
+            int childDamageVal = (preset.子弹幕.伤害 > 0) ? preset.子弹幕.伤害 : preset.原始.伤害;
+
+            for (int c = 0; c < preset.子弹幕.数量; c++)
             {
-                for (int i = 0; i < preset.原始.数量; i++)
+                Vector2 vel;
+                if (preset.子弹幕.散布角度 > 0f)
                 {
-                    Vector2 pos = spawnPositions[i];
-                    Vector2 childBaseVel = (preset.子弹幕.速度X != 0f || preset.子弹幕.速度Y != 0f) ?
-                        new Vector2(preset.子弹幕.速度X, preset.子弹幕.速度Y) : baseVel;
-                    int childDamageVal = (preset.子弹幕.伤害 > 0) ? preset.子弹幕.伤害 : preset.原始.伤害;
-
-                    for (int c = 0; c < preset.子弹幕.数量; c++)
-                    {
-                        Vector2 vel;
-                        if (preset.子弹幕.散布角度 > 0f)
-                        {
-                            float baseAngle = (float)Math.Atan2(childBaseVel.Y, childBaseVel.X);
-                            float baseSpeed = childBaseVel.Length();
-                            if (baseSpeed < 0.001f) baseSpeed = 1f;
-                            float halfAngle = preset.子弹幕.散布角度 * 0.5f * (float)Math.PI / 180f;
-                            float t = (preset.子弹幕.数量 > 1) ? (float)c / (preset.子弹幕.数量 - 1) : 0.5f;
-                            float offsetAngle = -halfAngle + 2 * halfAngle * t;
-                            float newAngle = baseAngle + offsetAngle;
-                            vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
-                        }
-                        else
-                        {
-                            vel = childBaseVel;
-                        }
-
-                        int actualChildId = (preset.子弹幕.子弹幕ID > 0) ? preset.子弹幕.子弹幕ID : preset.原始.弹幕ID;
-                        int projIndex = Projectile.NewProjectile(
-                            new EntitySource_WorldEvent(),
-                            pos.X, pos.Y,
-                            vel.X, vel.Y,
-                            actualChildId,
-                            childDamageVal,
-                            0f,
-                            owner
-                        );
-                        if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                        {
-                            totalSpawned++;
-                            allProjectiles.Add(projIndex);
-                            ApplyAreaEffects(pos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
-                            if (preset.立即消失)
-                            {
-                                Main.projectile[projIndex].active = false;
-                                NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                            }
-                            else
-                            {
-                                if (preset.子弹幕.存在时间 > 0)
-                                {
-                                    Main.projectile[projIndex].timeLeft = preset.子弹幕.存在时间 * 60 / 1000;
-                                    if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                    Main.projectile[projIndex].netUpdate = true;
-                                }
-                            }
-                        }
-                    }
+                    float baseAngle = (float)Math.Atan2(childBaseVel.Y, childBaseVel.X);
+                    float baseSpeed = childBaseVel.Length();
+                    if (baseSpeed < 0.001f) baseSpeed = 1f;
+                    float halfAngle = preset.子弹幕.散布角度 * 0.5f * (float)Math.PI / 180f;
+                    float t = (preset.子弹幕.数量 > 1) ? (float)c / (preset.子弹幕.数量 - 1) : 0.5f;
+                    float offsetAngle = -halfAngle + 2 * halfAngle * t;
+                    float newAngle = baseAngle + offsetAngle;
+                    vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
                 }
-                tcsChild.SetResult(true);
-            });
-            await tcsChild.Task;
-        }
-
-        // 分裂弹生成
-        if (level < preset.分裂.分裂次数 - 1 && preset.分裂.是否触发)
-        {
-            List<Vector2> parentPositions = spawnPositions;
-            List<Vector2> newPositions = new List<Vector2>();
-            List<Vector2> newVelocities = new List<Vector2>();
-
-            if (preset.分裂.启用环形 || preset.分裂.启用阵列)
-            {
-                // 环形散射
-                if (preset.分裂.启用环形)
+                else
                 {
-                    int ringCount = (preset.分裂.环形数量 > 0) ? preset.分裂.环形数量 : (preset.分裂.每层分裂个数 - 1);
-                    if (ringCount <= 0) ringCount = 1;
-                    float angleStep = preset.分裂.环形角度步长;
-                    if (angleStep == 0) angleStep = 360f / ringCount;
-
-                    Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
-                        new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
-
-                    for (int p = 0; p < parentPositions.Count; p++)
-                    {
-                        Vector2 pos = parentPositions[p];
-                        for (int s = 0; s < ringCount; s++)
-                        {
-                            float angle = preset.分裂.环形起始角度 + s * angleStep;
-                            float rad = angle * MathHelper.Pi / 180f;
-                            Vector2 offset = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad)) * preset.分裂.环形半径;
-                            Vector2 spawnPos = pos + offset;
-                            Vector2 velocity = baseSplitVel;
-
-                            int projIndex = Projectile.NewProjectile(
-                                new EntitySource_WorldEvent(),
-                                spawnPos.X, spawnPos.Y,
-                                velocity.X, velocity.Y,
-                                preset.原始.弹幕ID,
-                                preset.原始.伤害,
-                                0f,
-                                owner
-                            );
-                            if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                            {
-                                totalSpawned++;
-                                allProjectiles.Add(projIndex);
-                                ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
-                                if (preset.立即消失)
-                                {
-                                    Main.projectile[projIndex].active = false;
-                                    NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                }
-                                else
-                                {
-                                    if (preset.分裂.存在时间 > 0)
-                                    {
-                                        Main.projectile[projIndex].timeLeft = preset.分裂.存在时间 * 60 / 1000;
-                                        if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                        Main.projectile[projIndex].netUpdate = true;
-                                    }
-                                    newPositions.Add(spawnPos);
-                                    newVelocities.Add(velocity);
-                                }
-                            }
-                        }
-                    }
+                    vel = childBaseVel;
                 }
 
-                // 直线阵列
-                if (preset.分裂.启用阵列)
+                int actualChildId = (preset.子弹幕.子弹幕ID > 0) ? preset.子弹幕.子弹幕ID : preset.原始.弹幕ID;
+                int projIndex = Projectile.NewProjectile(
+                    new EntitySource_WorldEvent(),
+                    spawnPos.X, spawnPos.Y,
+                    vel.X, vel.Y,
+                    actualChildId,
+                    childDamageVal,
+                    0f,
+                    owner
+                );
+                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                 {
-                    int arrayCnt = (preset.分裂.阵列数量 > 0) ? preset.分裂.阵列数量 : (preset.分裂.每层分裂个数 - 1);
-                    if (arrayCnt <= 0) arrayCnt = 1;
-                    Vector2 dir = new Vector2(preset.分裂.阵列方向X, preset.分裂.阵列方向Y);
-                    if (dir.Length() < 0.001f) dir = Vector2.UnitX;
-                    dir.Normalize();
-                    Vector2 perp = new Vector2(-dir.Y, dir.X);
-
-                    Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
-                        new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
-
-                    for (int p = 0; p < parentPositions.Count; p++)
+                    allProjectiles.Add(projIndex);
+                    ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
+                    if (preset.立即消失)
                     {
-                        Vector2 pos = parentPositions[p];
-                        for (int s = 0; s < arrayCnt; s++)
-                        {
-                            float offsetAmt = (s - (arrayCnt - 1) / 2f);
-                            Vector2 offset = dir * offsetAmt * preset.分裂.阵列X间距 + perp * offsetAmt * preset.分裂.阵列Y间距;
-                            Vector2 spawnPos = pos + offset;
-                            Vector2 velocity = baseSplitVel;
-
-                            int projIndex = Projectile.NewProjectile(
-                                new EntitySource_WorldEvent(),
-                                spawnPos.X, spawnPos.Y,
-                                velocity.X, velocity.Y,
-                                preset.原始.弹幕ID,
-                                preset.原始.伤害,
-                                0f,
-                                owner
-                            );
-                            if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                            {
-                                totalSpawned++;
-                                allProjectiles.Add(projIndex);
-                                ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
-                                if (preset.立即消失)
-                                {
-                                    Main.projectile[projIndex].active = false;
-                                    NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                }
-                                else
-                                {
-                                    if (preset.分裂.存在时间 > 0)
-                                    {
-                                        Main.projectile[projIndex].timeLeft = preset.分裂.存在时间 * 60 / 1000;
-                                        if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                        Main.projectile[projIndex].netUpdate = true;
-                                    }
-                                    newPositions.Add(spawnPos);
-                                    newVelocities.Add(velocity);
-                                }
-                            }
-                        }
+                        Main.projectile[projIndex].active = false;
+                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                    }
+                    else if (preset.子弹幕.存在时间 > 0)
+                    {
+                        Main.projectile[projIndex].timeLeft = preset.子弹幕.存在时间 * 60 / 1000;
+                        if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                        Main.projectile[projIndex].netUpdate = true;
                     }
                 }
             }
-            else
+        }
+    }
+
+    // 获取原始弹幕的生成位置列表（用于分裂的父本）
+    private List<Vector2> GetOriginalPositions(Vector2 center, Preset preset)
+    {
+        List<Vector2> positions = new List<Vector2>();
+        Random rand = Random.Shared;
+        Vector2 fixedOffset = new Vector2(preset.原始.X轴偏移, preset.原始.Y轴偏移);
+        for (int i = 0; i < preset.原始.数量; i++)
+        {
+            float posAngle = (float)(rand.NextDouble() * Math.PI * 2);
+            float distance = (float)(rand.NextDouble() * preset.原始.散布范围);
+            float randomOffsetX = (float)(Math.Cos(posAngle) * distance);
+            float randomOffsetY = (float)(Math.Sin(posAngle) * distance);
+            Vector2 randomOffset = new Vector2(randomOffsetX, randomOffsetY);
+            Vector2 spawnPos = center + fixedOffset + randomOffset;
+            positions.Add(spawnPos);
+        }
+        return positions;
+    }
+
+    // 递归分裂生成
+    private void GenerateSplit(TSPlayer executor, List<Vector2> parentPositions, int owner, Preset preset, List<int> allProjectiles, int level)
+    {
+        if (level >= preset.分裂.分裂次数) return;
+        if (parentPositions.Count == 0) return;
+
+        Random rand = Random.Shared;
+        Vector2 baseVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
+        List<Vector2> newPositions = new List<Vector2>();
+
+        // 决定分裂模式
+        if (preset.分裂.启用环形 || preset.分裂.启用阵列)
+        {
+            if (preset.分裂.启用环形)
             {
-                // 传统分裂模式
+                int ringCount = (preset.分裂.环形数量 > 0) ? preset.分裂.环形数量 : (preset.分裂.每层分裂个数 - 1);
+                if (ringCount <= 0) ringCount = 1;
+                float angleStep = preset.分裂.环形角度步长;
+                if (angleStep == 0) angleStep = 360f / ringCount;
+
                 Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
                     new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
 
                 for (int p = 0; p < parentPositions.Count; p++)
                 {
                     Vector2 pos = parentPositions[p];
-                    for (int s = 0; s < preset.分裂.每层分裂个数 - 1; s++)
+                    for (int s = 0; s < ringCount; s++)
                     {
-                        Vector2 vel;
-                        if (preset.分裂.散射角度 > 0f)
-                        {
-                            float baseAngle = (float)Math.Atan2(baseSplitVel.Y, baseSplitVel.X);
-                            float baseSpeed = baseSplitVel.Length();
-                            if (baseSpeed < 0.001f) baseSpeed = 1f;
-                            float halfAngle = preset.分裂.散射角度 * 0.5f * (float)Math.PI / 180f;
-                            float t = (preset.分裂.每层分裂个数 - 1 > 1) ? (float)s / (preset.分裂.每层分裂个数 - 2) : 0.5f;
-                            float offsetAngle = -halfAngle + 2 * halfAngle * t;
-                            float newAngle = baseAngle + offsetAngle;
-                            vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
-                        }
-                        else if (preset.分裂.分裂间隔X != 0f || preset.分裂.分裂间隔Y != 0f)
-                        {
-                            float k = s - (preset.分裂.每层分裂个数 - 2) / 2f;
-                            vel = new Vector2(baseSplitVel.X + k * preset.分裂.分裂间隔X, baseSplitVel.Y + k * preset.分裂.分裂间隔Y);
-                        }
-                        else
-                        {
-                            vel = baseSplitVel;
-                        }
+                        float angle = preset.分裂.环形起始角度 + s * angleStep;
+                        float rad = angle * MathHelper.Pi / 180f;
+                        Vector2 offset = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad)) * preset.分裂.环形半径;
+                        Vector2 spawnPos = pos + offset;
+                        Vector2 velocity = baseSplitVel;
 
                         int projIndex = Projectile.NewProjectile(
                             new EntitySource_WorldEvent(),
-                            pos.X, pos.Y,
-                            vel.X, vel.Y,
+                            spawnPos.X, spawnPos.Y,
+                            velocity.X, velocity.Y,
                             preset.原始.弹幕ID,
                             preset.原始.伤害,
                             0f,
@@ -1348,9 +1244,8 @@ public class Barrage : TerrariaPlugin
                         );
                         if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                         {
-                            totalSpawned++;
                             allProjectiles.Add(projIndex);
-                            ApplyAreaEffects(pos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
+                            ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
                             if (preset.立即消失)
                             {
                                 Main.projectile[projIndex].active = false;
@@ -1364,27 +1259,143 @@ public class Barrage : TerrariaPlugin
                                     if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
                                     Main.projectile[projIndex].netUpdate = true;
                                 }
-                                newPositions.Add(pos);
-                                newVelocities.Add(vel);
+                                newPositions.Add(spawnPos);
                             }
                         }
                     }
                 }
             }
 
-            // 递归下一级（等待分裂间隔）
-            if (preset.分裂.分裂次数 > 1 && newPositions.Count > 0)
+            if (preset.分裂.启用阵列)
             {
-                if (preset.分裂.分裂间隔 > 0)
-                    await Task.Delay(preset.分裂.分裂间隔);
-                foreach (var pos in newPositions)
+                int arrayCnt = (preset.分裂.阵列数量 > 0) ? preset.分裂.阵列数量 : (preset.分裂.每层分裂个数 - 1);
+                if (arrayCnt <= 0) arrayCnt = 1;
+                Vector2 dir = new Vector2(preset.分裂.阵列方向X, preset.分裂.阵列方向Y);
+                if (dir.Length() < 0.001f) dir = Vector2.UnitX;
+                dir.Normalize();
+                Vector2 perp = new Vector2(-dir.Y, dir.X);
+
+                Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
+                    new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
+
+                for (int p = 0; p < parentPositions.Count; p++)
                 {
-                    totalSpawned += await PerformSplitRecursive(executor, pos, owner, preset, level + 1, allProjectiles);
+                    Vector2 pos = parentPositions[p];
+                    for (int s = 0; s < arrayCnt; s++)
+                    {
+                        float offsetAmt = (s - (arrayCnt - 1) / 2f);
+                        Vector2 offset = dir * offsetAmt * preset.分裂.阵列X间距 + perp * offsetAmt * preset.分裂.阵列Y间距;
+                        Vector2 spawnPos = pos + offset;
+                        Vector2 velocity = baseSplitVel;
+
+                        int projIndex = Projectile.NewProjectile(
+                            new EntitySource_WorldEvent(),
+                            spawnPos.X, spawnPos.Y,
+                            velocity.X, velocity.Y,
+                            preset.原始.弹幕ID,
+                            preset.原始.伤害,
+                            0f,
+                            owner
+                        );
+                        if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                        {
+                            allProjectiles.Add(projIndex);
+                            ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
+                            if (preset.立即消失)
+                            {
+                                Main.projectile[projIndex].active = false;
+                                NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                            }
+                            else
+                            {
+                                if (preset.分裂.存在时间 > 0)
+                                {
+                                    Main.projectile[projIndex].timeLeft = preset.分裂.存在时间 * 60 / 1000;
+                                    if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                    Main.projectile[projIndex].netUpdate = true;
+                                }
+                                newPositions.Add(spawnPos);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        else
+        {
+            // 传统分裂模式
+            Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
+                new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
+
+            for (int p = 0; p < parentPositions.Count; p++)
+            {
+                Vector2 pos = parentPositions[p];
+                for (int s = 0; s < preset.分裂.每层分裂个数 - 1; s++)
+                {
+                    Vector2 vel;
+                    if (preset.分裂.散射角度 > 0f)
+                    {
+                        float baseAngle = (float)Math.Atan2(baseSplitVel.Y, baseSplitVel.X);
+                        float baseSpeed = baseSplitVel.Length();
+                        if (baseSpeed < 0.001f) baseSpeed = 1f;
+                        float halfAngle = preset.分裂.散射角度 * 0.5f * (float)Math.PI / 180f;
+                        float t = (preset.分裂.每层分裂个数 - 1 > 1) ? (float)s / (preset.分裂.每层分裂个数 - 2) : 0.5f;
+                        float offsetAngle = -halfAngle + 2 * halfAngle * t;
+                        float newAngle = baseAngle + offsetAngle;
+                        vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
+                    }
+                    else if (preset.分裂.分裂间隔X != 0f || preset.分裂.分裂间隔Y != 0f)
+                    {
+                        float k = s - (preset.分裂.每层分裂个数 - 2) / 2f;
+                        vel = new Vector2(baseSplitVel.X + k * preset.分裂.分裂间隔X, baseSplitVel.Y + k * preset.分裂.分裂间隔Y);
+                    }
+                    else
+                    {
+                        vel = baseSplitVel;
+                    }
+
+                    int projIndex = Projectile.NewProjectile(
+                        new EntitySource_WorldEvent(),
+                        pos.X, pos.Y,
+                        vel.X, vel.Y,
+                        preset.原始.弹幕ID,
+                        preset.原始.伤害,
+                        0f,
+                        owner
+                    );
+                    if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                    {
+                        allProjectiles.Add(projIndex);
+                        ApplyAreaEffects(pos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
+                        if (preset.立即消失)
+                        {
+                            Main.projectile[projIndex].active = false;
+                            NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                        }
+                        else
+                        {
+                            if (preset.分裂.存在时间 > 0)
+                            {
+                                Main.projectile[projIndex].timeLeft = preset.分裂.存在时间 * 60 / 1000;
+                                if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                                Main.projectile[projIndex].netUpdate = true;
+                            }
+                            newPositions.Add(pos);
+                        }
+                    }
                 }
             }
         }
 
-        return totalSpawned;
+        // 等待分裂间隔
+        if (preset.分裂.分裂间隔 > 0)
+            Task.Delay(preset.分裂.分裂间隔).Wait();
+
+        // 递归下一层
+        if (newPositions.Count > 0 && level + 1 < preset.分裂.分裂次数)
+        {
+            GenerateSplit(executor, newPositions, owner, preset, allProjectiles, level + 1);
+        }
     }
 
     // 辅助方法：应用范围效果
