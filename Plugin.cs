@@ -30,6 +30,7 @@ public class OriginalProjectile
 // 子弹幕配置节
 public class ChildProjectile
 {
+    [JsonProperty("是否触发")] public bool 是否触发 { get; set; } = true;      // 新增开关
     [JsonProperty("子弹幕ID")] public int 子弹幕ID { get; set; } = 0;
     [JsonProperty("数量")] public int 数量 { get; set; } = 0;
     [JsonProperty("速度X")] public float 速度X { get; set; } = 0f;
@@ -42,6 +43,7 @@ public class ChildProjectile
 // 分裂弹配置节（包含传统模式、环形、阵列以及分裂级数和间隔）
 public class SplitProjectile
 {
+    [JsonProperty("是否触发")] public bool 是否触发 { get; set; } = true;      // 新增开关
     [JsonProperty("分裂级数")] public int 分裂级数 { get; set; } = 1;
     [JsonProperty("分裂间隔(ms)")] public int 分裂间隔 { get; set; } = 0;
     [JsonProperty("每层分裂个数")] public int 每层分裂个数 { get; set; } = 1;
@@ -100,8 +102,8 @@ public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂";
-    public override Version Version => new(2026, 3, 23, 6);   // 
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关";
+    public override Version Version => new(2026, 3, 24, 0);   // 新增子弹幕/分裂弹开关
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -193,7 +195,7 @@ public class Barrage : TerrariaPlugin
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 
-        // 干净的默认配置模板（无注释）
+        // 干净的默认配置模板（新增开关）
         string template = @"{
   ""示例预设"": {
     ""原始弹幕"": {
@@ -208,6 +210,7 @@ public class Barrage : TerrariaPlugin
       ""存在时间(ms)"": 0
     },
     ""子弹幕"": {
+      ""是否触发"": true,
       ""子弹幕ID"": 0,
       ""数量"": 0,
       ""速度X"": 0.0,
@@ -217,6 +220,7 @@ public class Barrage : TerrariaPlugin
       ""存在时间(ms)"": 0
     },
     ""分裂弹"": {
+      ""是否触发"": true,
       ""分裂级数"": 1,
       ""分裂间隔(ms)"": 0,
       ""每层分裂个数"": 1,
@@ -511,7 +515,7 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 构建临时预设
+        // 构建临时预设，开关默认 true
         Preset simplePreset = new Preset
         {
             原始 = new OriginalProjectile
@@ -528,6 +532,7 @@ public class Barrage : TerrariaPlugin
             },
             子弹幕 = new ChildProjectile
             {
+                是否触发 = true,
                 子弹幕ID = childId,
                 数量 = childCount,
                 速度X = childVelX,
@@ -538,6 +543,7 @@ public class Barrage : TerrariaPlugin
             },
             分裂 = new SplitProjectile
             {
+                是否触发 = true,
                 分裂级数 = splitLevels,
                 分裂间隔 = splitInterval,
                 每层分裂个数 = splitCount,
@@ -828,6 +834,7 @@ public class Barrage : TerrariaPlugin
             },
             子弹幕 = new ChildProjectile
             {
+                是否触发 = true,
                 子弹幕ID = childId,
                 数量 = childCount,
                 速度X = childVelX,
@@ -838,6 +845,7 @@ public class Barrage : TerrariaPlugin
             },
             分裂 = new SplitProjectile
             {
+                是否触发 = true,
                 分裂级数 = splitLevels,
                 分裂间隔 = splitInterval,
                 每层分裂个数 = splitCount,
@@ -1108,8 +1116,8 @@ public class Barrage : TerrariaPlugin
             await tcsOriginal.Task;
         }
 
-        // 生成子弹幕
-        if (level == 0 && preset.子弹幕.数量 > 0)
+        // 生成子弹幕（检查开关）
+        if (level == 0 && preset.子弹幕.是否触发 && preset.子弹幕.数量 > 0)
         {
             var tcsChild = new TaskCompletionSource<bool>();
             Main.QueueMainThreadAction(() =>
@@ -1177,8 +1185,8 @@ public class Barrage : TerrariaPlugin
             await tcsChild.Task;
         }
 
-        // 分裂弹生成（仅在当前层不是最后一层时）
-        if (level < preset.分裂.分裂级数 - 1)
+        // 分裂弹生成（检查开关）
+        if (level < preset.分裂.分裂级数 - 1 && preset.分裂.是否触发)
         {
             List<Vector2> parentPositions = spawnPositions;
             List<Vector2> newPositions = new List<Vector2>();
