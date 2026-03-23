@@ -39,9 +39,11 @@ public class ChildProjectile
     [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
 }
 
-// 分裂弹配置节（包含传统模式、环形、阵列）
+// 分裂弹配置节（包含传统模式、环形、阵列以及分裂级数和间隔）
 public class SplitProjectile
 {
+    [JsonProperty("分裂级数")] public int 分裂级数 { get; set; } = 1;
+    [JsonProperty("分裂间隔(ms)")] public int 分裂间隔 { get; set; } = 0;
     [JsonProperty("每层分裂个数")] public int 每层分裂个数 { get; set; } = 1;
     [JsonProperty("分裂速度X")] public float 分裂速度X { get; set; } = 0f;
     [JsonProperty("分裂速度Y")] public float 分裂速度Y { get; set; } = 0f;
@@ -82,8 +84,6 @@ public class Preset
 
     // 全局参数
     [JsonProperty("延时(ms)")] public int 延时 { get; set; } = 0;
-    [JsonProperty("分裂级数")] public int 分裂级数 { get; set; } = 1;
-    [JsonProperty("分裂间隔(ms)")] public int 分裂间隔 { get; set; } = 0;
     [JsonProperty("加血量")] public int 加血量 { get; set; } = 0;
     [JsonProperty("伤害半径")] public float 伤害半径 { get; set; } = 0f;
     [JsonProperty("范围伤害")] public int 范围伤害 { get; set; } = 0;
@@ -101,7 +101,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂";
-    public override Version Version => new(2026, 3, 23, 3);   // 预设结构重组
+    public override Version Version => new(2026, 3, 23, 4);   // 修复存在时间，移动分裂参数
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -114,7 +114,7 @@ public class Barrage : TerrariaPlugin
     {
         LoadPresets();
 
-        // 注册玩家中心指令（保持不变）
+        // 注册玩家中心指令（不变）
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
             HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
@@ -219,7 +219,6 @@ public class Barrage : TerrariaPlugin
                 return;
             }
 
-            // 处理列表命令
             if (args.Parameters[1].Equals("list", StringComparison.OrdinalIgnoreCase))
             {
                 ShowPresetList(args.Player);
@@ -439,7 +438,7 @@ public class Barrage : TerrariaPlugin
             paramIndex++;
         }
 
-        // 构建临时预设（使用新的嵌套结构）
+        // 构建临时预设
         Preset simplePreset = new Preset
         {
             原始 = new OriginalProjectile
@@ -466,6 +465,8 @@ public class Barrage : TerrariaPlugin
             },
             分裂 = new SplitProjectile
             {
+                分裂级数 = splitLevels,
+                分裂间隔 = splitInterval,
                 每层分裂个数 = splitCount,
                 分裂速度X = splitVelX,
                 分裂速度Y = splitVelY,
@@ -475,8 +476,6 @@ public class Barrage : TerrariaPlugin
                 存在时间 = splitLifetime
             },
             延时 = delay,
-            分裂级数 = splitLevels,
-            分裂间隔 = splitInterval,
             加血量 = healAmount,
             伤害半径 = damageRadius,
             范围伤害 = areaDamage,
@@ -499,7 +498,6 @@ public class Barrage : TerrariaPlugin
             return;
         }
 
-        // 处理预设子命令
         if (args.Parameters[0].Equals("preset", StringComparison.OrdinalIgnoreCase))
         {
             if (args.Parameters.Count < 2)
@@ -508,7 +506,6 @@ public class Barrage : TerrariaPlugin
                 return;
             }
 
-            // 处理列表命令
             if (args.Parameters[1].Equals("list", StringComparison.OrdinalIgnoreCase))
             {
                 ShowPresetList(args.Player);
@@ -539,7 +536,7 @@ public class Barrage : TerrariaPlugin
             return;
         }
 
-        // 普通参数解析（与玩家指令相同，构建临时预设）
+        // 普通参数解析（与玩家指令相同）
         if (!ParseCommonParams(args, out int projectileId, out float velX, out float velY, out int count, out float range,
             out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
             return;
@@ -768,6 +765,8 @@ public class Barrage : TerrariaPlugin
             },
             分裂 = new SplitProjectile
             {
+                分裂级数 = splitLevels,
+                分裂间隔 = splitInterval,
                 每层分裂个数 = splitCount,
                 分裂速度X = splitVelX,
                 分裂速度Y = splitVelY,
@@ -777,8 +776,6 @@ public class Barrage : TerrariaPlugin
                 存在时间 = splitLifetime
             },
             延时 = delay,
-            分裂级数 = splitLevels,
-            分裂间隔 = splitInterval,
             加血量 = healAmount,
             伤害半径 = damageRadius,
             范围伤害 = areaDamage,
@@ -947,10 +944,10 @@ public class Barrage : TerrariaPlugin
         });
     }
 
-    // 递归分裂核心（使用新的嵌套结构）
+    // 递归分裂核心
     private async Task<int> PerformSplitRecursive(TSPlayer executor, Vector2 center, int owner, Preset preset, int level)
     {
-        if (level >= preset.分裂级数) return 0;
+        if (level >= preset.分裂.分裂级数) return 0;
 
         Random rand = Random.Shared;
         Vector2 fixedOffset = new Vector2(preset.原始.X轴偏移, preset.原始.Y轴偏移);
@@ -971,7 +968,7 @@ public class Barrage : TerrariaPlugin
 
         int totalSpawned = 0;
 
-        // 治疗（仅当有加血量且伤害半径>0时）
+        // 治疗
         if (level == 0 && preset.加血量 > 0 && preset.伤害半径 > 0)
         {
             Vector2 healCenter = Vector2.Zero;
@@ -1023,6 +1020,7 @@ public class Barrage : TerrariaPlugin
                         }
                         else
                         {
+                            // 设置存在时间
                             if (preset.原始.存在时间 > 0)
                             {
                                 Main.projectile[projIndex].timeLeft = preset.原始.存在时间 * 60 / 1000;
@@ -1108,13 +1106,12 @@ public class Barrage : TerrariaPlugin
         }
 
         // 分裂弹生成（仅在当前层不是最后一层时）
-        if (level < preset.分裂级数 - 1)
+        if (level < preset.分裂.分裂级数 - 1)
         {
             List<Vector2> parentPositions = spawnPositions;
             List<Vector2> newPositions = new List<Vector2>();
             List<Vector2> newVelocities = new List<Vector2>();
 
-            // 选择分裂模式
             if (preset.分裂.启用环形 || preset.分裂.启用阵列)
             {
                 // 环形散射
@@ -1300,9 +1297,11 @@ public class Barrage : TerrariaPlugin
                 }
             }
 
-            // 递归下一级
-            if (preset.分裂级数 > 1 && newPositions.Count > 0)
+            // 递归下一级（等待分裂间隔）
+            if (preset.分裂.分裂级数 > 1 && newPositions.Count > 0)
             {
+                if (preset.分裂.分裂间隔 > 0)
+                    await Task.Delay(preset.分裂.分裂间隔);
                 foreach (var pos in newPositions)
                 {
                     totalSpawned += await PerformSplitRecursive(executor, pos, owner, preset, level + 1);
