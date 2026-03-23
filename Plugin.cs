@@ -101,7 +101,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂";
-    public override Version Version => new(2026, 3, 23, 4);   // 修复存在时间，移动分裂参数
+    public override Version Version => new(2026, 3, 23, 5);   // 新增内嵌配置模板
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -114,7 +114,7 @@ public class Barrage : TerrariaPlugin
     {
         LoadPresets();
 
-        // 注册玩家中心指令（不变）
+        // 注册玩家中心指令
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
             HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
@@ -174,8 +174,11 @@ public class Barrage : TerrariaPlugin
             }
             else
             {
-                Presets = new();
-                SavePresets(); // 创建默认空文件
+                // 配置文件不存在，创建默认模板
+                CreateDefaultConfig();
+                // 重新读取刚创建的模板
+                string json = File.ReadAllText(ConfigPath);
+                Presets = JsonConvert.DeserializeObject<Dictionary<string, Preset>>(json) ?? new();
             }
         }
         catch (Exception ex)
@@ -183,6 +186,87 @@ public class Barrage : TerrariaPlugin
             TShock.Log.ConsoleError($"加载弹幕预设配置失败: {ex.Message}");
             Presets = new();
         }
+    }
+
+    private void CreateDefaultConfig()
+    {
+        string dir = Path.GetDirectoryName(ConfigPath);
+        if (!Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+
+        string template = @"{
+  // 这是一个示例预设，你可以复制并修改它来创建自己的弹幕效果
+  ""示例预设"": {
+    // ========== 原始弹幕配置 ==========
+    ""原始弹幕"": {
+      ""弹幕ID"": 100,               // 弹幕的ID（例如 100 = 火球）
+      ""速度X"": 5.0,                // 弹幕X轴速度（像素/帧）
+      ""速度Y"": 0.0,                // 弹幕Y轴速度
+      ""数量"": 1,                   // 生成多少个原始弹幕
+      ""散布范围"": 30.0,            // 弹幕生成位置的随机散布范围（像素），0=精确位置
+      ""X轴偏移"": 0.0,              // 固定X轴偏移（像素）
+      ""Y轴偏移"": 0.0,              // 固定Y轴偏移
+      ""伤害"": 20,                  // 弹幕造成的伤害
+      ""存在时间(ms)"": 0            // 弹幕存在时间（毫秒），0=永久（由弹幕自身决定）
+    },
+    // ========== 子弹幕配置（由原始弹幕发射） ==========
+    ""子弹幕"": {
+      ""子弹幕ID"": 0,               // 子弹幕的ID，0表示使用原始弹幕ID
+      ""数量"": 0,                   // 每个原始弹幕发射的子弹幕数量
+      ""速度X"": 0.0,                // 子弹幕X轴速度
+      ""速度Y"": 0.0,                // 子弹幕Y轴速度
+      ""伤害"": 0,                   // 子弹幕伤害，0表示继承原始伤害
+      ""散布角度"": 0.0,             // 子弹幕散布角度（度），0=无散布
+      ""存在时间(ms)"": 0            // 子弹幕存在时间
+    },
+    // ========== 分裂弹配置（多层分裂） ==========
+    ""分裂弹"": {
+      ""分裂级数"": 1,               // 分裂的次数（例如 2 表示分裂两次）
+      ""分裂间隔(ms)"": 0,           // 每级分裂之间的等待时间（毫秒）
+      ""每层分裂个数"": 1,           // 每层分裂额外生成的弹幕数量（总弹幕数 = 原数量 + (原数量 * (每层分裂个数-1) * 分裂级数)）
+      ""分裂速度X"": 0.0,            // 分裂弹X轴速度（若为0则使用原始速度）
+      ""分裂速度Y"": 0.0,            // 分裂弹Y轴速度
+      ""分裂间隔X"": 0.0,            // 传统模式：速度等差间隔X（均匀分布）
+      ""分裂间隔Y"": 0.0,            // 传统模式：速度等差间隔Y
+      ""散射角度"": 0.0,             // 传统模式：散射角度（度），若>0则使用角度散射（优于间隔）
+      ""存在时间(ms)"": 0,           // 分裂弹存在时间
+
+      // ========== 环形散射（差度位） ==========
+      ""启用环形"": false,           // 是否启用环形散射（取代传统模式）
+      ""环形起始角度"": 0.0,         // 环形起始角度（度）
+      ""环形数量"": 0,               // 环形弹幕数量（0则使用每层分裂个数-1）
+      ""环形角度步长"": 0.0,         // 角度步长（度），0则自动计算 360/环形数量
+      ""环形半径"": 0.0,             // 环形半径（像素）
+      ""环形内嵌套"": false,         // 是否在环形内嵌套二级散射（暂未实现）
+
+      // ========== 内层环形（差度射） ==========
+      ""启用内层环形"": false,
+      ""内层环形数量"": 0,
+      ""内层环形角度步长"": 0.0,
+      ""内层环形半径"": 0.0,
+
+      // ========== 直线阵列（差位） ==========
+      ""启用阵列"": false,           // 是否启用直线阵列
+      ""阵列数量"": 0,               // 阵列弹幕数量（0则使用每层分裂个数-1）
+      ""阵列X间距"": 0.0,            // X轴间距（像素）
+      ""阵列Y间距"": 0.0,            // Y轴间距（像素）
+      ""阵列方向X"": 1.0,            // 阵列方向向量X
+      ""阵列方向Y"": 0.0             // 阵列方向向量Y
+    },
+    // ========== 全局参数 ==========
+    ""延时(ms)"": 0,                 // 整体延时发射（毫秒）
+    ""加血量"": 0,                   // 治疗范围内玩家的生命值（0=不治疗）
+    ""伤害半径"": 0.0,               // 范围效果（伤害/Buff/治疗）的作用半径（像素）
+    ""范围伤害"": 0,                 // 对范围内玩家和怪物造成的额外伤害
+    ""Buff ID"": 0,                 // 施加的Buff ID
+    ""Buff时长(秒)"": 0,            // Buff持续时间（秒）
+    ""召唤怪物ID"": 0,              // 召唤怪物的ID（0=不召唤）
+    ""召唤总数"": 0,                // 召唤怪物的总数（仅原始弹幕）
+    ""立即消失"": false,            // 弹幕生成后立即消失（效果仍触发）
+    ""发射原始"": true              // 是否发射原始弹幕（false则只发射子弹幕/分裂弹）
+  }
+}";
+        File.WriteAllText(ConfigPath, template);
     }
 
     private void SavePresets()
@@ -953,7 +1037,7 @@ public class Barrage : TerrariaPlugin
         Vector2 fixedOffset = new Vector2(preset.原始.X轴偏移, preset.原始.Y轴偏移);
         Vector2 baseVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
 
-        // 生成原始弹幕位置（用于治疗和原始弹幕发射）
+        // 生成基础位置
         List<Vector2> spawnPositions = new List<Vector2>();
         for (int i = 0; i < preset.原始.数量; i++)
         {
@@ -1020,7 +1104,6 @@ public class Barrage : TerrariaPlugin
                         }
                         else
                         {
-                            // 设置存在时间
                             if (preset.原始.存在时间 > 0)
                             {
                                 Main.projectile[projIndex].timeLeft = preset.原始.存在时间 * 60 / 1000;
