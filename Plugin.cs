@@ -44,7 +44,7 @@ public class ChildProjectile
 public class SplitProjectile
 {
     [JsonProperty("是否触发")] public bool 是否触发 { get; set; } = true;
-    [JsonProperty("分裂级数")] public int 分裂级数 { get; set; } = 1;
+    [JsonProperty("分裂次数")] public int 分裂次数 { get; set; } = 1;   // 重命名，功能为递归分裂层数
     [JsonProperty("分裂间隔(ms)")] public int 分裂间隔 { get; set; } = 0;
     [JsonProperty("每层分裂个数")] public int 每层分裂个数 { get; set; } = 1;
     [JsonProperty("分裂速度X")] public float 分裂速度X { get; set; } = 0f;
@@ -99,7 +99,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关";
-    public override Version Version => new(2026, 3, 24, 1);   // 修复存在时间在最后几级失效
+    public override Version Version => new(2026, 3, 24, 2);   // 修复延迟和不消失，重命名分裂级数→分裂次数
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -114,14 +114,14 @@ public class Barrage : TerrariaPlugin
 
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
-            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
+            HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
                        "或 /bp preset <预设名> [玩家名]\n" +
                        "或 /bp preset list"
         });
 
         Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
         {
-            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
+            HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)]\n" +
                        "或 /bn preset <预设名> <NPC ID>\n" +
                        "或 /bn preset list"
         });
@@ -212,7 +212,7 @@ public class Barrage : TerrariaPlugin
     },
     ""分裂弹"": {
       ""是否触发"": true,
-      ""分裂级数"": 1,
+      ""分裂次数"": 1,
       ""分裂间隔(ms)"": 0,
       ""每层分裂个数"": 1,
       ""分裂速度X"": 0.0,
@@ -274,7 +274,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 1)
         {
-            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
+            args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
             return;
         }
 
@@ -532,7 +532,7 @@ public class Barrage : TerrariaPlugin
             分裂 = new SplitProjectile
             {
                 是否触发 = true,
-                分裂级数 = splitLevels,
+                分裂次数 = splitLevels,
                 分裂间隔 = splitInterval,
                 每层分裂个数 = splitCount,
                 分裂速度X = splitVelX,
@@ -561,7 +561,7 @@ public class Barrage : TerrariaPlugin
     {
         if (args.Parameters.Count < 2)
         {
-            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂级数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
+            args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
             return;
         }
 
@@ -833,7 +833,7 @@ public class Barrage : TerrariaPlugin
             分裂 = new SplitProjectile
             {
                 是否触发 = true,
-                分裂级数 = splitLevels,
+                分裂次数 = splitLevels,
                 分裂间隔 = splitInterval,
                 每层分裂个数 = splitCount,
                 分裂速度X = splitVelX,
@@ -1022,7 +1022,7 @@ public class Barrage : TerrariaPlugin
     // 递归分裂核心，收集所有生成的弹幕索引
     private async Task<int> PerformSplitRecursive(TSPlayer executor, Vector2 center, int owner, Preset preset, int level, List<int> allProjectiles)
     {
-        if (level >= preset.分裂.分裂级数) return 0;
+        if (level >= preset.分裂.分裂次数) return 0;
 
         Random rand = Random.Shared;
         Vector2 fixedOffset = new Vector2(preset.原始.X轴偏移, preset.原始.Y轴偏移);
@@ -1102,7 +1102,7 @@ public class Barrage : TerrariaPlugin
                                 if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
                                 Main.projectile[projIndex].netUpdate = true;
                             }
-                            // 稍后统一同步，这里不立即发送
+                            // 稍后统一同步
                         }
                     }
                 }
@@ -1181,7 +1181,7 @@ public class Barrage : TerrariaPlugin
         }
 
         // 分裂弹生成
-        if (level < preset.分裂.分裂级数 - 1 && preset.分裂.是否触发)
+        if (level < preset.分裂.分裂次数 - 1 && preset.分裂.是否触发)
         {
             List<Vector2> parentPositions = spawnPositions;
             List<Vector2> newPositions = new List<Vector2>();
@@ -1373,7 +1373,7 @@ public class Barrage : TerrariaPlugin
             }
 
             // 递归下一级（等待分裂间隔）
-            if (preset.分裂.分裂级数 > 1 && newPositions.Count > 0)
+            if (preset.分裂.分裂次数 > 1 && newPositions.Count > 0)
             {
                 if (preset.分裂.分裂间隔 > 0)
                     await Task.Delay(preset.分裂.分裂间隔);
