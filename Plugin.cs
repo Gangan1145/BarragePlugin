@@ -53,11 +53,8 @@ public class SplitProjectile
     [JsonProperty("分裂间隔Y")] public float 分裂间隔Y { get; set; } = 0f;
     [JsonProperty("散射角度")] public float 散射角度 { get; set; } = 0f;
     [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
-
-    // 新增启用传统模式开关
     [JsonProperty("启用传统")] public bool 启用传统 { get; set; } = false;
 
-    // 环形散射参数
     [JsonProperty("启用环形")] public bool 启用环形 { get; set; } = false;
     [JsonProperty("环形起始角度")] public float 环形起始角度 { get; set; } = 0f;
     [JsonProperty("环形数量")] public int 环形数量 { get; set; } = 0;
@@ -65,13 +62,11 @@ public class SplitProjectile
     [JsonProperty("环形半径")] public float 环形半径 { get; set; } = 0f;
     [JsonProperty("环形内嵌套")] public bool 环形内嵌套 { get; set; } = false;
 
-    // 内层环形参数
     [JsonProperty("启用内层环形")] public bool 启用内层环形 { get; set; } = false;
     [JsonProperty("内层环形数量")] public int 内层环形数量 { get; set; } = 0;
     [JsonProperty("内层环形角度步长")] public float 内层环形角度步长 { get; set; } = 0f;
     [JsonProperty("内层环形半径")] public float 内层环形半径 { get; set; } = 0f;
 
-    // 直线阵列参数
     [JsonProperty("启用阵列")] public bool 启用阵列 { get; set; } = false;
     [JsonProperty("阵列数量")] public int 阵列数量 { get; set; } = 0;
     [JsonProperty("阵列X间距")] public float 阵列X间距 { get; set; } = 0f;
@@ -105,7 +100,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关";
-    public override Version Version => new(2026, 3, 24, 4);   // 新增分裂传统开关
+    public override Version Version => new(2026, 3, 24, 5);   // 修复间隔、立即消失、存在时间
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -548,7 +543,7 @@ public class Barrage : TerrariaPlugin
                 分裂间隔Y = splitSpreadY,
                 散射角度 = scatterAngle,
                 存在时间 = splitLifetime,
-                启用传统 = false  // 简单指令模式下使用传统分裂（如用户指定了散射角度或间隔）
+                启用传统 = false
             },
             延时 = delay,
             加血量 = healAmount,
@@ -1008,7 +1003,7 @@ public class Barrage : TerrariaPlugin
     // ==================== 核心调度方法 ====================
     private void ScheduleBarrageWithPreset(TSPlayer executor, Vector2 center, int owner, Preset preset)
     {
-        Task.Run(() =>
+        Task.Run(async () =>
         {
             List<int> allProjectiles = new List<int>();
             // 先处理原始弹幕和子弹幕
@@ -1026,10 +1021,10 @@ public class Barrage : TerrariaPlugin
             {
                 // 分裂从原始弹幕位置开始
                 List<Vector2> parentPositions = GetOriginalPositions(center, preset);
-                GenerateSplit(executor, parentPositions, owner, preset, allProjectiles, 0);
+                await GenerateSplitAsync(executor, parentPositions, owner, preset, allProjectiles, 0);
             }
 
-            // 统一同步所有弹幕
+            // 统一同步所有弹幕（仅非立即消失的弹幕）
             Main.QueueMainThreadAction(() =>
             {
                 foreach (int idx in allProjectiles)
@@ -1100,18 +1095,21 @@ public class Barrage : TerrariaPlugin
             );
             if (projIndex >= 0 && projIndex < Main.maxProjectiles)
             {
-                allProjectiles.Add(projIndex);
                 ApplyAreaEffects(spawnPositions[i], preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, preset.召唤怪物ID, spawnForThis);
                 if (preset.立即消失)
                 {
                     Main.projectile[projIndex].active = false;
                     NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                 }
-                else if (preset.原始.存在时间 > 0)
+                else
                 {
-                    Main.projectile[projIndex].timeLeft = preset.原始.存在时间 * 60 / 1000;
-                    if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                    Main.projectile[projIndex].netUpdate = true;
+                    if (preset.原始.存在时间 > 0)
+                    {
+                        Main.projectile[projIndex].timeLeft = preset.原始.存在时间 * 60 / 1000;
+                        if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                        Main.projectile[projIndex].netUpdate = true;
+                    }
+                    allProjectiles.Add(projIndex);
                 }
             }
         }
@@ -1168,18 +1166,21 @@ public class Barrage : TerrariaPlugin
                 );
                 if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                 {
-                    allProjectiles.Add(projIndex);
                     ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
                     if (preset.立即消失)
                     {
                         Main.projectile[projIndex].active = false;
                         NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
                     }
-                    else if (preset.子弹幕.存在时间 > 0)
+                    else
                     {
-                        Main.projectile[projIndex].timeLeft = preset.子弹幕.存在时间 * 60 / 1000;
-                        if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                        Main.projectile[projIndex].netUpdate = true;
+                        if (preset.子弹幕.存在时间 > 0)
+                        {
+                            Main.projectile[projIndex].timeLeft = preset.子弹幕.存在时间 * 60 / 1000;
+                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
+                            Main.projectile[projIndex].netUpdate = true;
+                        }
+                        allProjectiles.Add(projIndex);
                     }
                 }
             }
@@ -1205,8 +1206,8 @@ public class Barrage : TerrariaPlugin
         return positions;
     }
 
-    // 递归分裂生成（支持传统/环形/阵列，优先级：传统 > 环形/阵列）
-    private void GenerateSplit(TSPlayer executor, List<Vector2> parentPositions, int owner, Preset preset, List<int> allProjectiles, int level)
+    // 异步递归分裂生成（确保间隔正确）
+    private async Task GenerateSplitAsync(TSPlayer executor, List<Vector2> parentPositions, int owner, Preset preset, List<int> allProjectiles, int level)
     {
         if (level >= preset.分裂.分裂次数) return;
         if (parentPositions.Count == 0) return;
@@ -1260,7 +1261,6 @@ public class Barrage : TerrariaPlugin
                     );
                     if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                     {
-                        allProjectiles.Add(projIndex);
                         ApplyAreaEffects(pos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
                         if (preset.立即消失)
                         {
@@ -1275,6 +1275,7 @@ public class Barrage : TerrariaPlugin
                                 if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
                                 Main.projectile[projIndex].netUpdate = true;
                             }
+                            allProjectiles.Add(projIndex);
                             newPositions.Add(pos);
                         }
                     }
@@ -1316,7 +1317,6 @@ public class Barrage : TerrariaPlugin
                         );
                         if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                         {
-                            allProjectiles.Add(projIndex);
                             ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
                             if (preset.立即消失)
                             {
@@ -1331,6 +1331,7 @@ public class Barrage : TerrariaPlugin
                                     if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
                                     Main.projectile[projIndex].netUpdate = true;
                                 }
+                                allProjectiles.Add(projIndex);
                                 newPositions.Add(spawnPos);
                             }
                         }
@@ -1372,7 +1373,6 @@ public class Barrage : TerrariaPlugin
                         );
                         if (projIndex >= 0 && projIndex < Main.maxProjectiles)
                         {
-                            allProjectiles.Add(projIndex);
                             ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
                             if (preset.立即消失)
                             {
@@ -1387,6 +1387,7 @@ public class Barrage : TerrariaPlugin
                                     if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
                                     Main.projectile[projIndex].netUpdate = true;
                                 }
+                                allProjectiles.Add(projIndex);
                                 newPositions.Add(spawnPos);
                             }
                         }
@@ -1400,14 +1401,14 @@ public class Barrage : TerrariaPlugin
             return;
         }
 
-        // 等待分裂间隔
+        // 等待分裂间隔（异步等待，不阻塞主线程）
         if (preset.分裂.分裂间隔 > 0)
-            Task.Delay(preset.分裂.分裂间隔).Wait();
+            await Task.Delay(preset.分裂.分裂间隔);
 
         // 递归下一层
         if (newPositions.Count > 0 && level + 1 < preset.分裂.分裂次数)
         {
-            GenerateSplit(executor, newPositions, owner, preset, allProjectiles, level + 1);
+            await GenerateSplitAsync(executor, newPositions, owner, preset, allProjectiles, level + 1);
         }
     }
 
