@@ -121,7 +121,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关；/btext 弹幕写字";
-    public override Version Version => new(2026, 3, 26, 2);   // 增加弹幕写字功能
+    public override Version Version => new(2026, 3, 26, 3);   // 增加中文支持
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private static readonly string FontPath = Path.Combine("tshock", "BarragePlugin", "TextFont.json");
@@ -369,7 +369,8 @@ public class Barrage : TerrariaPlugin
             { "X", "10001\n01010\n00100\n01010\n10001" },
             { "Y", "10001\n01010\n00100\n00100\n00100" },
             { "Z", "11110\n00010\n00100\n01000\n11110" },
-            { " ", "00000\n00000\n00000\n00000\n00000" }
+            { " ", "00000\n00000\n00000\n00000\n00000" },
+            { "?", "01110\n10001\n00100\n00000\n00100" }   // 未定义字符的占位符
         };
 
         var fontObj = new TextFont { 字体 = font };
@@ -419,7 +420,7 @@ public class Barrage : TerrariaPlugin
         // 生成文字
         Task.Run(() => GenerateText(new TextParams
         {
-            Text = text.ToUpper(),
+            Text = text,  // 保留原始大小写，但字体字典应包含大写字母
             ProjectileId = projectileId,
             Scale = scale,
             CharSpacing = charSpacing,
@@ -442,7 +443,7 @@ public class Barrage : TerrariaPlugin
             if (_font.字体.ContainsKey(key))
                 totalWidth += charWidth + p.CharSpacing;
             else
-                totalWidth += charWidth + p.CharSpacing;
+                totalWidth += charWidth + p.CharSpacing; // 占位符宽度
         }
         totalWidth -= p.CharSpacing; // 移除最后一个字符的间距
 
@@ -452,13 +453,23 @@ public class Barrage : TerrariaPlugin
         foreach (char c in p.Text)
         {
             string key = c.ToString();
-            if (!_font.字体.TryGetValue(key, out string pattern))
-                pattern = _font.字体[" "]; // 未定义字符用空格
+            string pattern;
+            if (!_font.字体.TryGetValue(key, out pattern))
+            {
+                // 未定义字符，使用 "?" 代替
+                if (!_font.字体.TryGetValue("?", out pattern))
+                {
+                    // 若连 "?" 都没有，则用一个全 1 的图形，并记录警告
+                    pattern = "11111\n11111\n11111\n11111\n11111";
+                    TShock.Log.ConsoleError($"[弹幕插件] 字符 '{c}' 未定义，使用默认占位符");
+                }
+            }
 
             var rows = pattern.Split('\n');
             if (rows.Length != charHeight)
             {
-                TShock.Log.ConsoleError($"字符 {c} 的点阵高度不是 {charHeight}");
+                TShock.Log.ConsoleError($"字符 {c} 的点阵高度不是 {charHeight}，跳过");
+                xOffset += charWidth + p.CharSpacing;
                 continue;
             }
 
