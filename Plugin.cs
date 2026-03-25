@@ -100,7 +100,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关";
-    public override Version Version => new(2026, 3, 25, 1);   // 环形数量完全独立，不包含原始弹幕
+    public override Version Version => new(2026, 3, 26, 0);   // 简化版本，移除定时销毁，依靠弹幕自身timeLeft
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -1026,13 +1026,13 @@ public class Barrage : TerrariaPlugin
             {
                 if (executor?.Active == true)
                 {
-                    executor.SendSuccessMessage($"弹幕生成完成（预设 {preset.GetType().Name}）");
+                    executor.SendSuccessMessage($"弹幕生成完成");
                 }
             });
         });
     }
 
-    // 生成原始弹幕（立即同步，强化存在时间同步）
+    // 生成原始弹幕
     private void GenerateOriginal(TSPlayer executor, Vector2 center, int owner, Preset preset)
     {
         Random rand = Random.Shared;
@@ -1108,7 +1108,7 @@ public class Barrage : TerrariaPlugin
         }
     }
 
-    // 生成子弹幕（立即同步，强化存在时间同步）
+    // 生成子弹幕
     private void GenerateChild(TSPlayer executor, Vector2 center, int owner, Preset preset)
     {
         Random rand = Random.Shared;
@@ -1199,7 +1199,7 @@ public class Barrage : TerrariaPlugin
         return positions;
     }
 
-    // 异步递归分裂生成（每层立即同步，间隔等待）
+    // 异步递归分裂生成
     private async Task GenerateSplitAsync(TSPlayer executor, List<Vector2> parentPositions, int owner, Preset preset, int level)
     {
         if (level >= preset.分裂.分裂次数) return;
@@ -1281,7 +1281,7 @@ public class Barrage : TerrariaPlugin
             if (preset.分裂.启用环形)
             {
                 int ringCount = preset.分裂.环形数量;
-                if (ringCount > 0) // 完全独立：只有用户指定 >0 才生成
+                if (ringCount > 0)
                 {
                     float angleStep = preset.分裂.环形角度步长;
                     if (angleStep == 0) angleStep = 360f / ringCount;
@@ -1338,7 +1338,7 @@ public class Barrage : TerrariaPlugin
             if (preset.分裂.启用阵列)
             {
                 int arrayCnt = preset.分裂.阵列数量;
-                if (arrayCnt > 0) // 完全独立
+                if (arrayCnt > 0)
                 {
                     Vector2 dir = new Vector2(preset.分裂.阵列方向X, preset.分裂.阵列方向Y);
                     if (dir.Length() < 0.001f) dir = Vector2.UnitX;
