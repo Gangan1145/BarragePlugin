@@ -100,7 +100,7 @@ public class Barrage : TerrariaPlugin
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
     public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关";
-    public override Version Version => new(2026, 3, 25, 0);   // 使用数字常量替代 PacketID
+    public override Version Version => new(2026, 3, 25, 1);   // 环形数量完全独立，不包含原始弹幕
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
@@ -1281,8 +1281,7 @@ public class Barrage : TerrariaPlugin
             if (preset.分裂.启用环形)
             {
                 int ringCount = preset.分裂.环形数量;
-                if (ringCount <= 0) ringCount = 0; // 完全独立：用户指定 >0 才生成，否则跳过
-                if (ringCount > 0)
+                if (ringCount > 0) // 完全独立：只有用户指定 >0 才生成
                 {
                     float angleStep = preset.分裂.环形角度步长;
                     if (angleStep == 0) angleStep = 360f / ringCount;
@@ -1339,8 +1338,7 @@ public class Barrage : TerrariaPlugin
             if (preset.分裂.启用阵列)
             {
                 int arrayCnt = preset.分裂.阵列数量;
-                if (arrayCnt <= 0) arrayCnt = 0; // 完全独立
-                if (arrayCnt > 0)
+                if (arrayCnt > 0) // 完全独立
                 {
                     Vector2 dir = new Vector2(preset.分裂.阵列方向X, preset.分裂.阵列方向Y);
                     if (dir.Length() < 0.001f) dir = Vector2.UnitX;
