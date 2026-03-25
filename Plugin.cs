@@ -94,16 +94,39 @@ public class Preset
     [JsonProperty("发射原始")] public bool 发射原始 { get; set; } = true;
 }
 
+// 字体点阵配置
+public class TextFont
+{
+    [JsonProperty("默认弹幕ID")] public int 默认弹幕ID { get; set; } = 1;
+    [JsonProperty("默认缩放")] public float 默认缩放 { get; set; } = 1f;
+    [JsonProperty("默认字符间距")] public int 默认字符间距 { get; set; } = 8;
+    [JsonProperty("字体")] public Dictionary<string, string> 字体 { get; set; } = new();
+}
+
+// 文字生成参数
+public class TextParams
+{
+    public string Text { get; set; }
+    public int ProjectileId { get; set; }
+    public float Scale { get; set; }
+    public int CharSpacing { get; set; }
+    public Vector2 Position { get; set; }
+    public int Owner { get; set; }
+    public int Damage { get; set; } = 0;
+}
+
 [ApiVersion(2, 1)]
 public class Barrage : TerrariaPlugin
 {
     public override string Name => "弹幕释放器";
     public override string Author => "淦";
-    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关";
-    public override Version Version => new(2026, 3, 26, 0);   // 简化版本，移除定时销毁，依靠弹幕自身timeLeft
+    public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关；/btext 弹幕写字";
+    public override Version Version => new(2026, 3, 26, 2);   // 增加弹幕写字功能
 
     private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "Presets.json");
+    private static readonly string FontPath = Path.Combine("tshock", "BarragePlugin", "TextFont.json");
     private Dictionary<string, Preset> Presets { get; set; } = new();
+    private TextFont _font;
 
     public Barrage(Main game) : base(game)
     {
@@ -112,6 +135,7 @@ public class Barrage : TerrariaPlugin
     public override void Initialize()
     {
         LoadPresets();
+        LoadFont();
 
         Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
         {
@@ -131,6 +155,11 @@ public class Barrage : TerrariaPlugin
         {
             HelpText = "重新加载预设配置文件。"
         });
+
+        Commands.ChatCommands.Add(new Command("barrage.text", BarrageTextCommand, "btext", "barragetext")
+        {
+            HelpText = "用法：/btext <文字> [弹幕ID] [缩放] [字符间距] [玩家名]"
+        });
     }
 
     protected override void Dispose(bool disposing)
@@ -140,6 +169,7 @@ public class Barrage : TerrariaPlugin
             Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarragePlayerCommand);
             Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageNpcCommand);
             Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == ReloadCommand);
+            Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageTextCommand);
         }
         base.Dispose(disposing);
     }
@@ -268,6 +298,199 @@ public class Barrage : TerrariaPlugin
         catch (Exception ex)
         {
             TShock.Log.ConsoleError($"保存弹幕预设配置失败: {ex.Message}");
+        }
+    }
+
+    // ==================== 字体配置读写 ====================
+    private void LoadFont()
+    {
+        try
+        {
+            if (File.Exists(FontPath))
+            {
+                string json = File.ReadAllText(FontPath);
+                _font = JsonConvert.DeserializeObject<TextFont>(json) ?? new();
+            }
+            else
+            {
+                CreateDefaultFont();
+                string json = File.ReadAllText(FontPath);
+                _font = JsonConvert.DeserializeObject<TextFont>(json) ?? new();
+            }
+        }
+        catch (Exception ex)
+        {
+            TShock.Log.ConsoleError($"加载文字字体配置失败: {ex.Message}");
+            _font = new TextFont();
+        }
+    }
+
+    private void CreateDefaultFont()
+    {
+        string dir = Path.GetDirectoryName(FontPath);
+        if (!Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+
+        var font = new Dictionary<string, string>
+        {
+            { "0", "11110\n10010\n10010\n10010\n11110" },
+            { "1", "00100\n01100\n00100\n00100\n01110" },
+            { "2", "11110\n00010\n11110\n10000\n11110" },
+            { "3", "11110\n00010\n11110\n00010\n11110" },
+            { "4", "10010\n10010\n11110\n00010\n00010" },
+            { "5", "11110\n10000\n11110\n00010\n11110" },
+            { "6", "11110\n10000\n11110\n10010\n11110" },
+            { "7", "11110\n00010\n00100\n01000\n10000" },
+            { "8", "11110\n10010\n11110\n10010\n11110" },
+            { "9", "11110\n10010\n11110\n00010\n11110" },
+            { "A", "01110\n10010\n11110\n10010\n10010" },
+            { "B", "11100\n10010\n11100\n10010\n11100" },
+            { "C", "01110\n10000\n10000\n10000\n01110" },
+            { "D", "11100\n10010\n10010\n10010\n11100" },
+            { "E", "11110\n10000\n11100\n10000\n11110" },
+            { "F", "11110\n10000\n11100\n10000\n10000" },
+            { "G", "01110\n10000\n10110\n10010\n01110" },
+            { "H", "10010\n10010\n11110\n10010\n10010" },
+            { "I", "01110\n00100\n00100\n00100\n01110" },
+            { "J", "00110\n00010\n00010\n10010\n01100" },
+            { "K", "10010\n10100\n11000\n10100\n10010" },
+            { "L", "10000\n10000\n10000\n10000\n11110" },
+            { "M", "10001\n11011\n10101\n10001\n10001" },
+            { "N", "10001\n11001\n10101\n10011\n10001" },
+            { "O", "01110\n10001\n10001\n10001\n01110" },
+            { "P", "11110\n10010\n11110\n10000\n10000" },
+            { "Q", "01110\n10001\n10001\n10101\n01110" },
+            { "R", "11110\n10010\n11110\n10010\n10010" },
+            { "S", "01110\n10000\n01110\n00010\n11110" },
+            { "T", "11111\n00100\n00100\n00100\n00100" },
+            { "U", "10001\n10001\n10001\n10001\n01110" },
+            { "V", "10001\n10001\n10001\n01010\n00100" },
+            { "W", "10001\n10001\n10101\n11011\n10001" },
+            { "X", "10001\n01010\n00100\n01010\n10001" },
+            { "Y", "10001\n01010\n00100\n00100\n00100" },
+            { "Z", "11110\n00010\n00100\n01000\n11110" },
+            { " ", "00000\n00000\n00000\n00000\n00000" }
+        };
+
+        var fontObj = new TextFont { 字体 = font };
+        string json = JsonConvert.SerializeObject(fontObj, Formatting.Indented);
+        File.WriteAllText(FontPath, json);
+    }
+
+    // ==================== 弹幕写字指令 ====================
+    private void BarrageTextCommand(CommandArgs args)
+    {
+        if (args.Parameters.Count < 1)
+        {
+            args.Player.SendErrorMessage("用法：/btext <文字> [弹幕ID] [缩放] [字符间距] [玩家名]");
+            return;
+        }
+
+        string text = args.Parameters[0];
+        int projectileId = _font.默认弹幕ID;
+        float scale = _font.默认缩放;
+        int charSpacing = _font.默认字符间距;
+        string targetName = "";
+
+        int idx = 1;
+        if (args.Parameters.Count > idx && int.TryParse(args.Parameters[idx], out int pid))
+        {
+            projectileId = pid;
+            idx++;
+        }
+        if (args.Parameters.Count > idx && float.TryParse(args.Parameters[idx], out float sc))
+        {
+            scale = sc;
+            idx++;
+        }
+        if (args.Parameters.Count > idx && int.TryParse(args.Parameters[idx], out int spacing))
+        {
+            charSpacing = spacing;
+            idx++;
+        }
+        if (args.Parameters.Count > idx)
+        {
+            targetName = args.Parameters[idx];
+        }
+
+        if (!TryGetPlayerCenter(args, targetName, out Vector2 center, out int owner))
+            return;
+
+        // 生成文字
+        Task.Run(() => GenerateText(new TextParams
+        {
+            Text = text.ToUpper(),
+            ProjectileId = projectileId,
+            Scale = scale,
+            CharSpacing = charSpacing,
+            Position = center,
+            Owner = owner,
+            Damage = 0
+        }));
+    }
+
+    private void GenerateText(TextParams p)
+    {
+        int charWidth = 5;
+        int charHeight = 5;
+
+        // 计算文字总宽度（像素）
+        int totalWidth = 0;
+        foreach (char c in p.Text)
+        {
+            string key = c.ToString();
+            if (_font.字体.ContainsKey(key))
+                totalWidth += charWidth + p.CharSpacing;
+            else
+                totalWidth += charWidth + p.CharSpacing;
+        }
+        totalWidth -= p.CharSpacing; // 移除最后一个字符的间距
+
+        Vector2 startPos = p.Position - new Vector2(totalWidth * p.Scale / 2f, charHeight * p.Scale / 2f);
+
+        int xOffset = 0;
+        foreach (char c in p.Text)
+        {
+            string key = c.ToString();
+            if (!_font.字体.TryGetValue(key, out string pattern))
+                pattern = _font.字体[" "]; // 未定义字符用空格
+
+            var rows = pattern.Split('\n');
+            if (rows.Length != charHeight)
+            {
+                TShock.Log.ConsoleError($"字符 {c} 的点阵高度不是 {charHeight}");
+                continue;
+            }
+
+            for (int row = 0; row < charHeight; row++)
+            {
+                string line = rows[row];
+                if (line.Length > charWidth) line = line.Substring(0, charWidth);
+                else if (line.Length < charWidth) line = line.PadRight(charWidth, '0');
+
+                for (int col = 0; col < charWidth; col++)
+                {
+                    if (line[col] == '1')
+                    {
+                        float posX = startPos.X + (xOffset + col) * p.Scale;
+                        float posY = startPos.Y + row * p.Scale;
+                        int projIndex = Projectile.NewProjectile(
+                            new EntitySource_WorldEvent(),
+                            posX, posY,
+                            0f, 0f,
+                            p.ProjectileId,
+                            p.Damage,
+                            0f,
+                            p.Owner
+                        );
+                        if (projIndex >= 0 && projIndex < Main.maxProjectiles)
+                        {
+                            NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                        }
+                    }
+                }
+            }
+            xOffset += charWidth + p.CharSpacing;
         }
     }
 
