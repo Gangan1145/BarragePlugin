@@ -21,6 +21,13 @@ namespace BarragePlugin
         [JsonProperty("Y轴偏移")] public float Y轴偏移 { get; set; } = 0f;
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
         [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
+
+        // 新增AI参数
+        [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
+        [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
+        [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
+        [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
+        [JsonProperty("持续时间(帧)")] public int 持续时间 { get; set; } = -1;
     }
 
     public class ChildProjectile
@@ -33,6 +40,13 @@ namespace BarragePlugin
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
         [JsonProperty("散布角度")] public float 散布角度 { get; set; } = 0f;
         [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
+
+        // 新增AI参数
+        [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
+        [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
+        [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
+        [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
+        [JsonProperty("持续时间(帧)")] public int 持续时间 { get; set; } = -1;
     }
 
     public class SplitProjectile
@@ -67,6 +81,13 @@ namespace BarragePlugin
         [JsonProperty("阵列Y间距")] public float 阵列Y间距 { get; set; } = 0f;
         [JsonProperty("阵列方向X")] public float 阵列方向X { get; set; } = 1f;
         [JsonProperty("阵列方向Y")] public float 阵列方向Y { get; set; } = 0f;
+
+        // 新增AI参数（分裂弹的AI参数可能由原始弹幕决定，这里可选，但保留扩展）
+        [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
+        [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
+        [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
+        [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
+        [JsonProperty("持续时间(帧)")] public int 持续时间 { get; set; } = -1;
     }
 
     public class Preset
@@ -171,7 +192,12 @@ namespace BarragePlugin
       ""X轴偏移"": 0.0,
       ""Y轴偏移"": 0.0,
       ""伤害"": 20,
-      ""存在时间(ms)"": 0
+      ""存在时间(ms)"": 0,
+      ""AI0"": 0.0,
+      ""AI1"": 0.0,
+      ""AI2"": 0.0,
+      ""AI风格"": -1,
+      ""持续时间(帧)"": -1
     },
     ""子弹幕"": {
       ""是否触发"": true,
@@ -181,7 +207,12 @@ namespace BarragePlugin
       ""速度Y"": 0.0,
       ""伤害"": 0,
       ""散布角度"": 0.0,
-      ""存在时间(ms)"": 0
+      ""存在时间(ms)"": 0,
+      ""AI0"": 0.0,
+      ""AI1"": 0.0,
+      ""AI2"": 0.0,
+      ""AI风格"": -1,
+      ""持续时间(帧)"": -1
     },
     ""分裂弹"": {
       ""是否触发"": true,
@@ -210,7 +241,12 @@ namespace BarragePlugin
       ""阵列X间距"": 0.0,
       ""阵列Y间距"": 0.0,
       ""阵列方向X"": 1.0,
-      ""阵列方向Y"": 0.0
+      ""阵列方向Y"": 0.0,
+      ""AI0"": 0.0,
+      ""AI1"": 0.0,
+      ""AI2"": 0.0,
+      ""AI风格"": -1,
+      ""持续时间(帧)"": -1
     },
     ""延时(ms)"": 0,
     ""加血量"": 0,
@@ -237,7 +273,7 @@ namespace BarragePlugin
         }
     }
 
-    // ==================== 文字字体配置管理（仅英文字母、数字、符号） ====================
+    // ==================== 文字字体配置管理 ====================
     public class TextFontConfig
     {
         private static readonly string FontPath = Path.Combine("tshock", "BarragePlugin", "TextFont.json");
