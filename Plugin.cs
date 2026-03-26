@@ -16,8 +16,8 @@ namespace BarragePlugin
     {
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
-        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关；支持AI参数设置。";
-        public override Version Version => new(2026, 3, 26, 7);   // 增加AI参数支持
+        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
+        public override Version Version => new(2026, 3, 26, 8);   // 移除存在时间，统一使用持续时间(帧)
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -31,14 +31,14 @@ namespace BarragePlugin
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
             {
-                HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
+                HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
                            "或 /bp preset <预设名> [玩家名]\n" +
                            "或 /bp preset list"
             });
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
             {
-                HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
+                HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
                            "或 /bn preset <预设名> <NPC ID>\n" +
                            "或 /bn preset list"
             });
@@ -214,7 +214,7 @@ namespace BarragePlugin
         {
             if (args.Parameters.Count < 1)
             {
-                args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
+                args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
                 return;
             }
 
@@ -424,27 +424,6 @@ namespace BarragePlugin
                 paramIndex++;
             }
 
-            int originalLifetime = 0;
-            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int originalLifetimeVal) && originalLifetimeVal >= 0)
-            {
-                originalLifetime = originalLifetimeVal;
-                paramIndex++;
-            }
-
-            int childLifetime = 0;
-            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childLifetimeVal) && childLifetimeVal >= 0)
-            {
-                childLifetime = childLifetimeVal;
-                paramIndex++;
-            }
-
-            int splitLifetime = 0;
-            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLifetimeVal) && splitLifetimeVal >= 0)
-            {
-                splitLifetime = splitLifetimeVal;
-                paramIndex++;
-            }
-
             // 新增AI参数解析
             float ai0 = 0f;
             if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float ai0Val))
@@ -489,7 +468,6 @@ namespace BarragePlugin
                     X轴偏移 = offsetX,
                     Y轴偏移 = offsetY,
                     伤害 = damage,
-                    存在时间 = originalLifetime,
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
@@ -505,7 +483,6 @@ namespace BarragePlugin
                     速度Y = childVelY,
                     伤害 = childDamage,
                     散布角度 = childScatterAngle,
-                    存在时间 = childLifetime,
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
@@ -523,7 +500,6 @@ namespace BarragePlugin
                     分裂间隔X = splitSpreadX,
                     分裂间隔Y = splitSpreadY,
                     散射角度 = scatterAngle,
-                    存在时间 = splitLifetime,
                     启用传统 = false,
                     AI0 = ai0,
                     AI1 = ai1,
@@ -550,7 +526,7 @@ namespace BarragePlugin
         {
             if (args.Parameters.Count < 2)
             {
-                args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
+                args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
                 return;
             }
 
@@ -774,27 +750,6 @@ namespace BarragePlugin
                 paramIndex++;
             }
 
-            int originalLifetime = 0;
-            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int originalLifetimeVal) && originalLifetimeVal >= 0)
-            {
-                originalLifetime = originalLifetimeVal;
-                paramIndex++;
-            }
-
-            int childLifetime = 0;
-            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childLifetimeVal) && childLifetimeVal >= 0)
-            {
-                childLifetime = childLifetimeVal;
-                paramIndex++;
-            }
-
-            int splitLifetime = 0;
-            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLifetimeVal) && splitLifetimeVal >= 0)
-            {
-                splitLifetime = splitLifetimeVal;
-                paramIndex++;
-            }
-
             // 新增AI参数解析
             float ai0 = 0f;
             if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float ai0Val))
@@ -839,7 +794,6 @@ namespace BarragePlugin
                     X轴偏移 = offsetX,
                     Y轴偏移 = offsetY,
                     伤害 = damage,
-                    存在时间 = originalLifetime,
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
@@ -855,7 +809,6 @@ namespace BarragePlugin
                     速度Y = childVelY,
                     伤害 = childDamage,
                     散布角度 = childScatterAngle,
-                    存在时间 = childLifetime,
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
@@ -873,7 +826,6 @@ namespace BarragePlugin
                     分裂间隔X = splitSpreadX,
                     分裂间隔Y = splitSpreadY,
                     散射角度 = scatterAngle,
-                    存在时间 = splitLifetime,
                     启用传统 = false,
                     AI0 = ai0,
                     AI1 = ai1,
@@ -1113,11 +1065,6 @@ namespace BarragePlugin
                     }
                     else
                     {
-                        if (preset.原始.存在时间 > 0)
-                        {
-                            Main.projectile[projIndex].timeLeft = preset.原始.存在时间 * 60 / 1000;
-                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                        }
                         if (preset.原始.持续时间 > 0)
                         {
                             Main.projectile[projIndex].timeLeft = preset.原始.持续时间;
@@ -1195,11 +1142,6 @@ namespace BarragePlugin
                         }
                         else
                         {
-                            if (preset.子弹幕.存在时间 > 0)
-                            {
-                                Main.projectile[projIndex].timeLeft = preset.子弹幕.存在时间 * 60 / 1000;
-                                if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                            }
                             if (preset.子弹幕.持续时间 > 0)
                             {
                                 Main.projectile[projIndex].timeLeft = preset.子弹幕.持续时间;
@@ -1298,11 +1240,6 @@ namespace BarragePlugin
                             }
                             else
                             {
-                                if (preset.分裂.存在时间 > 0)
-                                {
-                                    Main.projectile[projIndex].timeLeft = preset.分裂.存在时间 * 60 / 1000;
-                                    if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                }
                                 if (preset.分裂.持续时间 > 0)
                                 {
                                     Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
@@ -1366,11 +1303,6 @@ namespace BarragePlugin
                                     }
                                     else
                                     {
-                                        if (preset.分裂.存在时间 > 0)
-                                        {
-                                            Main.projectile[projIndex].timeLeft = preset.分裂.存在时间 * 60 / 1000;
-                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                        }
                                         if (preset.分裂.持续时间 > 0)
                                         {
                                             Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
@@ -1435,11 +1367,6 @@ namespace BarragePlugin
                                     }
                                     else
                                     {
-                                        if (preset.分裂.存在时间 > 0)
-                                        {
-                                            Main.projectile[projIndex].timeLeft = preset.分裂.存在时间 * 60 / 1000;
-                                            if (Main.projectile[projIndex].timeLeft < 1) Main.projectile[projIndex].timeLeft = 1;
-                                        }
                                         if (preset.分裂.持续时间 > 0)
                                         {
                                             Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;

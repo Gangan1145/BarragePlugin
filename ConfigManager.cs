@@ -20,9 +20,7 @@ namespace BarragePlugin
         [JsonProperty("X轴偏移")] public float X轴偏移 { get; set; } = 0f;
         [JsonProperty("Y轴偏移")] public float Y轴偏移 { get; set; } = 0f;
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
-        [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
-
-        // 新增AI参数
+        // 移除存在时间
         [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
@@ -39,9 +37,7 @@ namespace BarragePlugin
         [JsonProperty("速度Y")] public float 速度Y { get; set; } = 0f;
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
         [JsonProperty("散布角度")] public float 散布角度 { get; set; } = 0f;
-        [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
-
-        // 新增AI参数
+        // 移除存在时间
         [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
@@ -60,7 +56,7 @@ namespace BarragePlugin
         [JsonProperty("分裂间隔X")] public float 分裂间隔X { get; set; } = 0f;
         [JsonProperty("分裂间隔Y")] public float 分裂间隔Y { get; set; } = 0f;
         [JsonProperty("散射角度")] public float 散射角度 { get; set; } = 0f;
-        [JsonProperty("存在时间(ms)")] public int 存在时间 { get; set; } = 0;
+        // 移除存在时间
         [JsonProperty("启用传统")] public bool 启用传统 { get; set; } = false;
 
         [JsonProperty("启用环形")] public bool 启用环形 { get; set; } = false;
@@ -82,7 +78,6 @@ namespace BarragePlugin
         [JsonProperty("阵列方向X")] public float 阵列方向X { get; set; } = 1f;
         [JsonProperty("阵列方向Y")] public float 阵列方向Y { get; set; } = 0f;
 
-        // 新增AI参数（分裂弹的AI参数可能由原始弹幕决定，这里可选，但保留扩展）
         [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
@@ -192,7 +187,6 @@ namespace BarragePlugin
       ""X轴偏移"": 0.0,
       ""Y轴偏移"": 0.0,
       ""伤害"": 20,
-      ""存在时间(ms)"": 0,
       ""AI0"": 0.0,
       ""AI1"": 0.0,
       ""AI2"": 0.0,
@@ -207,7 +201,6 @@ namespace BarragePlugin
       ""速度Y"": 0.0,
       ""伤害"": 0,
       ""散布角度"": 0.0,
-      ""存在时间(ms)"": 0,
       ""AI0"": 0.0,
       ""AI1"": 0.0,
       ""AI2"": 0.0,
@@ -224,7 +217,6 @@ namespace BarragePlugin
       ""分裂间隔X"": 0.0,
       ""分裂间隔Y"": 0.0,
       ""散射角度"": 0.0,
-      ""存在时间(ms)"": 0,
       ""启用传统"": false,
       ""启用环形"": false,
       ""环形起始角度"": 0.0,
