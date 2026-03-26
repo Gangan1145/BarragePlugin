@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Terraria;
@@ -18,8 +16,8 @@ namespace BarragePlugin
     {
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
-        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关；/btext 弹幕写字";
-        public override Version Version => new(2026, 3, 26, 5);
+        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗、独立存在时间；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关；/btext 弹幕写字（仅支持英文、数字、符号）";
+        public override Version Version => new(2026, 3, 26, 6);   // 移除中文字符支持，只保留英文数字符号
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -52,7 +50,7 @@ namespace BarragePlugin
 
             Commands.ChatCommands.Add(new Command("barrage.text", BarrageTextCommand, "btext", "barragetext")
             {
-                HelpText = "用法：/btext <文字> [弹幕ID] [缩放] [字符间距] [玩家名]"
+                HelpText = "用法：/btext <文字> [弹幕ID] [缩放] [字符间距] [玩家名]（仅支持英文、数字、符号）"
             });
         }
 
@@ -124,7 +122,7 @@ namespace BarragePlugin
 
             Task.Run(() => GenerateText(new TextParams
             {
-                Text = text,
+                Text = text.ToUpper(),  // 自动转为大写，确保英文字母匹配
                 ProjectileId = projectileId,
                 Scale = scale,
                 CharSpacing = charSpacing,
@@ -153,10 +151,31 @@ namespace BarragePlugin
             foreach (char c in p.Text)
             {
                 string pattern = _fontConfig.GetCharacterPattern(c);
-                var rows = pattern.Split('\n');
+                var rows = pattern.Split(new[] { '\n' }, StringSplitOptions.None);
                 if (rows.Length != charHeight)
                 {
-                    TShock.Log.ConsoleError($"字符 {c} 的点阵高度不是 {charHeight}，跳过");
+                    TShock.Log.ConsoleError($"[弹幕插件] 字符 '{c}' 的点阵高度为 {rows.Length}，应为 {charHeight}，已跳过");
+                    xOffset += charWidth + p.CharSpacing;
+                    continue;
+                }
+
+                bool valid = true;
+                for (int row = 0; row < charHeight; row++)
+                {
+                    string line = rows[row];
+                    if (line.Length > charWidth) line = line.Substring(0, charWidth);
+                    else if (line.Length < charWidth) line = line.PadRight(charWidth, '0');
+                    rows[row] = line; // 更新为标准化后的行
+
+                    if (line.Any(ch => ch != '0' && ch != '1'))
+                    {
+                        TShock.Log.ConsoleError($"[弹幕插件] 字符 '{c}' 第 {row + 1} 行包含非法字符 '{line}'，已跳过");
+                        valid = false;
+                        break;
+                    }
+                }
+                if (!valid)
+                {
                     xOffset += charWidth + p.CharSpacing;
                     continue;
                 }
@@ -164,9 +183,6 @@ namespace BarragePlugin
                 for (int row = 0; row < charHeight; row++)
                 {
                     string line = rows[row];
-                    if (line.Length > charWidth) line = line.Substring(0, charWidth);
-                    else if (line.Length < charWidth) line = line.PadRight(charWidth, '0');
-
                     for (int col = 0; col < charWidth; col++)
                     {
                         if (line[col] == '1')
@@ -246,21 +262,543 @@ namespace BarragePlugin
             if (!TryGetPlayerCenter(args, target, out Vector2 centerPos, out int ownerId))
                 return;
 
-            // 解析后续参数...
-            // 为了节省篇幅，此处省略完整的参数解析和 Preset 构建（与之前版本相同）
-            // 实际使用时请从原代码中复制完整参数解析逻辑。
-            // 由于篇幅限制，此处仅示意，实际需完整填充。
+            int delay = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int delayVal) && delayVal >= 0)
+            {
+                delay = delayVal;
+                paramIndex++;
+            }
 
-            // 构建 simplePreset 并调用 ScheduleBarrageWithPreset
-            // 建议从之前版本中直接复制完整的 BarragePlayerCommand 方法体。
-            // 此处省略...
+            int buffId = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal))
+            {
+                buffId = buffIdVal;
+                paramIndex++;
+            }
+
+            int buffDuration = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffDurationVal))
+            {
+                buffDuration = buffDurationVal;
+                paramIndex++;
+            }
+
+            int spawnNpcId = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal))
+            {
+                spawnNpcId = spawnNpcIdVal;
+                paramIndex++;
+            }
+
+            int spawnNpcCount = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal))
+            {
+                spawnNpcCount = spawnNpcCountVal;
+                paramIndex++;
+            }
+
+            int splitCount = 1;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitCountVal) && splitCountVal > 0)
+            {
+                splitCount = splitCountVal;
+                paramIndex++;
+            }
+
+            float splitVelX = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitVelXVal))
+            {
+                splitVelX = splitVelXVal;
+                paramIndex++;
+            }
+
+            float splitVelY = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitVelYVal))
+            {
+                splitVelY = splitVelYVal;
+                paramIndex++;
+            }
+
+            float splitSpreadX = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitSpreadXVal))
+            {
+                splitSpreadX = splitSpreadXVal;
+                paramIndex++;
+            }
+
+            float splitSpreadY = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitSpreadYVal))
+            {
+                splitSpreadY = splitSpreadYVal;
+                paramIndex++;
+            }
+
+            float scatterAngle = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float scatterAngleVal))
+            {
+                scatterAngle = scatterAngleVal;
+                paramIndex++;
+            }
+
+            bool shootOriginal = true;
+            if (paramIndex < args.Parameters.Count)
+            {
+                int shootVal;
+                if (int.TryParse(args.Parameters[paramIndex], out shootVal))
+                {
+                    shootOriginal = (shootVal != 0);
+                    paramIndex++;
+                }
+            }
+
+            bool instantDestroy = false;
+            if (paramIndex < args.Parameters.Count)
+            {
+                int destroyVal;
+                if (int.TryParse(args.Parameters[paramIndex], out destroyVal))
+                {
+                    instantDestroy = (destroyVal != 0);
+                    paramIndex++;
+                }
+            }
+
+            int splitLevels = 1;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLevelsVal) && splitLevelsVal > 0)
+            {
+                splitLevels = splitLevelsVal;
+                paramIndex++;
+            }
+
+            int splitInterval = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitIntervalVal) && splitIntervalVal >= 0)
+            {
+                splitInterval = splitIntervalVal;
+                paramIndex++;
+            }
+
+            int childId = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childIdVal))
+            {
+                childId = childIdVal;
+                paramIndex++;
+            }
+
+            int childCount = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childCountVal) && childCountVal > 0)
+            {
+                childCount = childCountVal;
+                paramIndex++;
+            }
+
+            float childVelX = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float childVelXVal))
+            {
+                childVelX = childVelXVal;
+                paramIndex++;
+            }
+
+            float childVelY = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float childVelYVal))
+            {
+                childVelY = childVelYVal;
+                paramIndex++;
+            }
+
+            int childDamage = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childDamageVal) && childDamageVal >= 0)
+            {
+                childDamage = childDamageVal;
+                paramIndex++;
+            }
+
+            float childScatterAngle = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float childScatterAngleVal))
+            {
+                childScatterAngle = childScatterAngleVal;
+                paramIndex++;
+            }
+
+            int healAmount = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healAmountVal) && healAmountVal >= 0)
+            {
+                healAmount = healAmountVal;
+                paramIndex++;
+            }
+
+            int originalLifetime = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int originalLifetimeVal) && originalLifetimeVal >= 0)
+            {
+                originalLifetime = originalLifetimeVal;
+                paramIndex++;
+            }
+
+            int childLifetime = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childLifetimeVal) && childLifetimeVal >= 0)
+            {
+                childLifetime = childLifetimeVal;
+                paramIndex++;
+            }
+
+            int splitLifetime = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLifetimeVal) && splitLifetimeVal >= 0)
+            {
+                splitLifetime = splitLifetimeVal;
+                paramIndex++;
+            }
+
+            Preset simplePreset = new Preset
+            {
+                原始 = new OriginalProjectile
+                {
+                    弹幕ID = projectileId,
+                    速度X = velX,
+                    速度Y = velY,
+                    数量 = count,
+                    散布范围 = range,
+                    X轴偏移 = offsetX,
+                    Y轴偏移 = offsetY,
+                    伤害 = damage,
+                    存在时间 = originalLifetime
+                },
+                子弹幕 = new ChildProjectile
+                {
+                    是否触发 = true,
+                    子弹幕ID = childId,
+                    数量 = childCount,
+                    速度X = childVelX,
+                    速度Y = childVelY,
+                    伤害 = childDamage,
+                    散布角度 = childScatterAngle,
+                    存在时间 = childLifetime
+                },
+                分裂 = new SplitProjectile
+                {
+                    是否触发 = true,
+                    分裂次数 = splitLevels,
+                    分裂间隔 = splitInterval,
+                    每层分裂个数 = splitCount,
+                    分裂速度X = splitVelX,
+                    分裂速度Y = splitVelY,
+                    分裂间隔X = splitSpreadX,
+                    分裂间隔Y = splitSpreadY,
+                    散射角度 = scatterAngle,
+                    存在时间 = splitLifetime,
+                    启用传统 = false
+                },
+                延时 = delay,
+                加血量 = healAmount,
+                伤害半径 = damageRadius,
+                范围伤害 = areaDamage,
+                BuffID = buffId,
+                Buff时长 = buffDuration,
+                召唤怪物ID = spawnNpcId,
+                召唤总数 = spawnNpcCount,
+                立即消失 = instantDestroy,
+                发射原始 = shootOriginal
+            };
+            ScheduleBarrageWithPreset(args.Player, centerPos, ownerId, simplePreset);
         }
 
         // ==================== NPC中心指令 ====================
         private void BarrageNpcCommand(CommandArgs args)
         {
-            // 与 BarragePlayerCommand 类似，此处省略详细代码
-            // 实际使用时请从之前版本中复制完整方法体。
+            if (args.Parameters.Count < 2)
+            {
+                args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [原始存在时间(ms)] [子弹幕存在时间(ms)] [分裂弹存在时间(ms)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
+                return;
+            }
+
+            if (args.Parameters[0].Equals("preset", StringComparison.OrdinalIgnoreCase))
+            {
+                if (args.Parameters.Count < 2)
+                {
+                    args.Player.SendErrorMessage("用法：/bn preset <预设名> <NPC ID> 或 /bn preset list");
+                    return;
+                }
+
+                if (args.Parameters[1].Equals("list", StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowPresetList(args.Player);
+                    return;
+                }
+
+                string presetName = args.Parameters[1];
+                var preset = _presetConfig.GetPreset(presetName);
+                if (preset == null)
+                {
+                    args.Player.SendErrorMessage($"未找到预设 '{presetName}'。");
+                    return;
+                }
+
+                if (args.Parameters.Count < 3)
+                {
+                    args.Player.SendErrorMessage("用法：/bn preset <预设名> <NPC ID>");
+                    return;
+                }
+
+                string presetNpcArg = args.Parameters[2];
+                if (!TryGetNpcCenter(presetNpcArg, out Vector2 presetCenter, out string npcError))
+                {
+                    args.Player.SendErrorMessage(npcError);
+                    return;
+                }
+
+                ScheduleBarrageWithPreset(args.Player, presetCenter, args.Player.Index, preset);
+                return;
+            }
+
+            if (!ParseCommonParams(args, out int projectileId, out float velX, out float velY, out int count, out float range,
+                out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
+                return;
+
+            if (paramIndex >= args.Parameters.Count)
+            {
+                args.Player.SendErrorMessage("必须指定NPC ID。");
+                return;
+            }
+
+            string npcArg = args.Parameters[paramIndex];
+            paramIndex++;
+
+            if (!TryGetNpcCenter(npcArg, out Vector2 center, out string error))
+            {
+                args.Player.SendErrorMessage(error);
+                return;
+            }
+
+            int delay = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int delayVal) && delayVal >= 0)
+            {
+                delay = delayVal;
+                paramIndex++;
+            }
+
+            int buffId = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffIdVal))
+            {
+                buffId = buffIdVal;
+                paramIndex++;
+            }
+
+            int buffDuration = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int buffDurationVal))
+            {
+                buffDuration = buffDurationVal;
+                paramIndex++;
+            }
+
+            int spawnNpcId = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcIdVal))
+            {
+                spawnNpcId = spawnNpcIdVal;
+                paramIndex++;
+            }
+
+            int spawnNpcCount = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int spawnNpcCountVal))
+            {
+                spawnNpcCount = spawnNpcCountVal;
+                paramIndex++;
+            }
+
+            int splitCount = 1;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitCountVal) && splitCountVal > 0)
+            {
+                splitCount = splitCountVal;
+                paramIndex++;
+            }
+
+            float splitVelX = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitVelXVal))
+            {
+                splitVelX = splitVelXVal;
+                paramIndex++;
+            }
+
+            float splitVelY = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitVelYVal))
+            {
+                splitVelY = splitVelYVal;
+                paramIndex++;
+            }
+
+            float splitSpreadX = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitSpreadXVal))
+            {
+                splitSpreadX = splitSpreadXVal;
+                paramIndex++;
+            }
+
+            float splitSpreadY = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float splitSpreadYVal))
+            {
+                splitSpreadY = splitSpreadYVal;
+                paramIndex++;
+            }
+
+            float scatterAngle = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float scatterAngleVal))
+            {
+                scatterAngle = scatterAngleVal;
+                paramIndex++;
+            }
+
+            bool shootOriginal = true;
+            if (paramIndex < args.Parameters.Count)
+            {
+                int shootVal;
+                if (int.TryParse(args.Parameters[paramIndex], out shootVal))
+                {
+                    shootOriginal = (shootVal != 0);
+                    paramIndex++;
+                }
+            }
+
+            bool instantDestroy = false;
+            if (paramIndex < args.Parameters.Count)
+            {
+                int destroyVal;
+                if (int.TryParse(args.Parameters[paramIndex], out destroyVal))
+                {
+                    instantDestroy = (destroyVal != 0);
+                    paramIndex++;
+                }
+            }
+
+            int splitLevels = 1;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLevelsVal) && splitLevelsVal > 0)
+            {
+                splitLevels = splitLevelsVal;
+                paramIndex++;
+            }
+
+            int splitInterval = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitIntervalVal) && splitIntervalVal >= 0)
+            {
+                splitInterval = splitIntervalVal;
+                paramIndex++;
+            }
+
+            int childId = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childIdVal))
+            {
+                childId = childIdVal;
+                paramIndex++;
+            }
+
+            int childCount = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childCountVal) && childCountVal > 0)
+            {
+                childCount = childCountVal;
+                paramIndex++;
+            }
+
+            float childVelX = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float childVelXVal))
+            {
+                childVelX = childVelXVal;
+                paramIndex++;
+            }
+
+            float childVelY = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float childVelYVal))
+            {
+                childVelY = childVelYVal;
+                paramIndex++;
+            }
+
+            int childDamage = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childDamageVal) && childDamageVal >= 0)
+            {
+                childDamage = childDamageVal;
+                paramIndex++;
+            }
+
+            float childScatterAngle = 0f;
+            if (paramIndex < args.Parameters.Count && float.TryParse(args.Parameters[paramIndex], out float childScatterAngleVal))
+            {
+                childScatterAngle = childScatterAngleVal;
+                paramIndex++;
+            }
+
+            int healAmount = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int healAmountVal) && healAmountVal >= 0)
+            {
+                healAmount = healAmountVal;
+                paramIndex++;
+            }
+
+            int originalLifetime = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int originalLifetimeVal) && originalLifetimeVal >= 0)
+            {
+                originalLifetime = originalLifetimeVal;
+                paramIndex++;
+            }
+
+            int childLifetime = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int childLifetimeVal) && childLifetimeVal >= 0)
+            {
+                childLifetime = childLifetimeVal;
+                paramIndex++;
+            }
+
+            int splitLifetime = 0;
+            if (paramIndex < args.Parameters.Count && int.TryParse(args.Parameters[paramIndex], out int splitLifetimeVal) && splitLifetimeVal >= 0)
+            {
+                splitLifetime = splitLifetimeVal;
+                paramIndex++;
+            }
+
+            Preset simplePreset = new Preset
+            {
+                原始 = new OriginalProjectile
+                {
+                    弹幕ID = projectileId,
+                    速度X = velX,
+                    速度Y = velY,
+                    数量 = count,
+                    散布范围 = range,
+                    X轴偏移 = offsetX,
+                    Y轴偏移 = offsetY,
+                    伤害 = damage,
+                    存在时间 = originalLifetime
+                },
+                子弹幕 = new ChildProjectile
+                {
+                    是否触发 = true,
+                    子弹幕ID = childId,
+                    数量 = childCount,
+                    速度X = childVelX,
+                    速度Y = childVelY,
+                    伤害 = childDamage,
+                    散布角度 = childScatterAngle,
+                    存在时间 = childLifetime
+                },
+                分裂 = new SplitProjectile
+                {
+                    是否触发 = true,
+                    分裂次数 = splitLevels,
+                    分裂间隔 = splitInterval,
+                    每层分裂个数 = splitCount,
+                    分裂速度X = splitVelX,
+                    分裂速度Y = splitVelY,
+                    分裂间隔X = splitSpreadX,
+                    分裂间隔Y = splitSpreadY,
+                    散射角度 = scatterAngle,
+                    存在时间 = splitLifetime,
+                    启用传统 = false
+                },
+                延时 = delay,
+                加血量 = healAmount,
+                伤害半径 = damageRadius,
+                范围伤害 = areaDamage,
+                BuffID = buffId,
+                Buff时长 = buffDuration,
+                召唤怪物ID = spawnNpcId,
+                召唤总数 = spawnNpcCount,
+                立即消失 = instantDestroy,
+                发射原始 = shootOriginal
+            };
+            ScheduleBarrageWithPreset(args.Player, center, args.Player.Index, simplePreset);
         }
 
         // ==================== 辅助方法 ====================
