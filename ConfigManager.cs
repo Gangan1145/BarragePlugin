@@ -20,7 +20,6 @@ namespace BarragePlugin
         [JsonProperty("X轴偏移")] public float X轴偏移 { get; set; } = 0f;
         [JsonProperty("Y轴偏移")] public float Y轴偏移 { get; set; } = 0f;
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
-        // 移除存在时间
         [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
@@ -37,7 +36,6 @@ namespace BarragePlugin
         [JsonProperty("速度Y")] public float 速度Y { get; set; } = 0f;
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
         [JsonProperty("散布角度")] public float 散布角度 { get; set; } = 0f;
-        // 移除存在时间
         [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
@@ -56,7 +54,6 @@ namespace BarragePlugin
         [JsonProperty("分裂间隔X")] public float 分裂间隔X { get; set; } = 0f;
         [JsonProperty("分裂间隔Y")] public float 分裂间隔Y { get; set; } = 0f;
         [JsonProperty("散射角度")] public float 散射角度 { get; set; } = 0f;
-        // 移除存在时间
         [JsonProperty("启用传统")] public bool 启用传统 { get; set; } = false;
 
         [JsonProperty("启用环形")] public bool 启用环形 { get; set; } = false;
@@ -148,6 +145,9 @@ namespace BarragePlugin
                     var loaded = JsonConvert.DeserializeObject<Dictionary<string, Preset>>(json);
                     lock (_lock) { _presets = loaded ?? new(); }
                 }
+                // 自动保存，将新字段写入配置文件
+                Save();
+                TShock.Log.ConsoleInfo($"[弹幕插件] 已加载 {_presets.Count} 个预设，并自动更新配置文件结构。");
             }
             catch (Exception ex)
             {
@@ -291,6 +291,9 @@ namespace BarragePlugin
                     var loaded = JsonConvert.DeserializeObject<TextFont>(json);
                     lock (_lock) { _font = loaded ?? new TextFont(); }
                 }
+                // 自动保存，将新字段写入配置文件
+                Save();
+                TShock.Log.ConsoleInfo($"[弹幕插件] 已加载字体配置，并自动更新配置文件结构。");
             }
             catch (Exception ex)
             {

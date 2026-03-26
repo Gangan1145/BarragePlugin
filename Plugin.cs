@@ -17,7 +17,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持传统/环形/阵列分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
-        public override Version Version => new(2026, 3, 26, 8);   // 移除存在时间，统一使用持续时间(帧)
+        public override Version Version => new(2026, 3, 27, 0);   // 自动补充新字段到配置文件
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -236,7 +236,8 @@ namespace BarragePlugin
                 var preset = _presetConfig.GetPreset(presetName);
                 if (preset == null)
                 {
-                    args.Player.SendErrorMessage($"未找到预设 '{presetName}'。");
+                    var available = string.Join(", ", _presetConfig.Presets.Keys);
+                    args.Player.SendErrorMessage($"未找到预设 '{presetName}'。可用预设：{available}");
                     return;
                 }
 
@@ -548,7 +549,8 @@ namespace BarragePlugin
                 var preset = _presetConfig.GetPreset(presetName);
                 if (preset == null)
                 {
-                    args.Player.SendErrorMessage($"未找到预设 '{presetName}'。");
+                    var available = string.Join(", ", _presetConfig.Presets.Keys);
+                    args.Player.SendErrorMessage($"未找到预设 '{presetName}'。可用预设：{available}");
                     return;
                 }
 
