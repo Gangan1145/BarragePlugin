@@ -108,17 +108,6 @@ namespace BarragePlugin
         [JsonProperty("字体")] public Dictionary<string, string> 字体 { get; set; } = new();
     }
 
-    public class TextParams
-    {
-        public string Text { get; set; }
-        public int ProjectileId { get; set; }
-        public float Scale { get; set; }
-        public int CharSpacing { get; set; }
-        public Vector2 Position { get; set; }
-        public int Owner { get; set; }
-        public int Damage { get; set; } = 0;
-    }
-
     // ==================== 弹幕预设配置管理 ====================
     public class PresetConfig
     {
