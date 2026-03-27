@@ -75,6 +75,24 @@ namespace BarragePlugin
         [JsonProperty("阵列方向X")] public float 阵列方向X { get; set; } = 1f;
         [JsonProperty("阵列方向Y")] public float 阵列方向Y { get; set; } = 0f;
 
+        // 新增：差度位模式
+        [JsonProperty("启用差度位")] public bool 启用差度位 { get; set; } = false;
+        [JsonProperty("差度位始角")] public float 差度位始角 { get; set; } = 0f;
+        [JsonProperty("差度位射数")] public int 差度位射数 { get; set; } = 0;
+        [JsonProperty("差度位射角")] public float 差度位射角 { get; set; } = 0f;
+        [JsonProperty("差度位半径")] public float 差度位半径 { get; set; } = 0f;
+
+        // 新增：差度模式
+        [JsonProperty("启用差度")] public bool 启用差度 { get; set; } = false;
+        [JsonProperty("差度射数")] public int 差度射数 { get; set; } = 0;
+        [JsonProperty("差度射角")] public float 差度射角 { get; set; } = 0f;
+
+        // 新增：差位模式
+        [JsonProperty("启用差位")] public bool 启用差位 { get; set; } = false;
+        [JsonProperty("差位射数")] public int 差位射数 { get; set; } = 0;
+        [JsonProperty("差位偏移X")] public float 差位偏移X { get; set; } = 0f;
+        [JsonProperty("差位偏移Y")] public float 差位偏移Y { get; set; } = 0f;
+
         [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
@@ -223,6 +241,18 @@ namespace BarragePlugin
       ""阵列Y间距"": 0.0,
       ""阵列方向X"": 1.0,
       ""阵列方向Y"": 0.0,
+      ""启用差度位"": false,
+      ""差度位始角"": 0.0,
+      ""差度位射数"": 0,
+      ""差度位射角"": 0.0,
+      ""差度位半径"": 0.0,
+      ""启用差度"": false,
+      ""差度射数"": 0,
+      ""差度射角"": 0.0,
+      ""启用差位"": false,
+      ""差位射数"": 0,
+      ""差位偏移X"": 0.0,
+      ""差位偏移Y"": 0.0,
       ""AI0"": 0.0,
       ""AI1"": 0.0,
       ""AI2"": 0.0,
