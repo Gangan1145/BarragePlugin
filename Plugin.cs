@@ -28,8 +28,8 @@ namespace BarragePlugin
     {
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
-        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持传统/环形/阵列/差度位/差度/差位分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
-        public override Version Version => new(2026, 3, 27, 2);   // 增加差度/差位/差度位分裂模式
+        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
+        public override Version Version => new(2026, 3, 27, 3);   // 仅保留差度位/差度/差位分裂模式
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -45,14 +45,14 @@ namespace BarragePlugin
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
             {
-                HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
+                HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
                            "或 /bp preset <预设名> [玩家名]\n" +
                            "或 /bp preset list"
             });
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
             {
-                HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
+                HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
                            "或 /bn preset <预设名> <NPC ID>\n" +
                            "或 /bn preset list"
             });
@@ -87,7 +87,7 @@ namespace BarragePlugin
             {
                 _presetConfig.Load();
                 _fontConfig.Load();
-                _generator = new BarrageGenerator(_fontConfig); // 重新创建生成器以使用最新字体
+                _generator = new BarrageGenerator(_fontConfig);
                 args.Player.SendSuccessMessage("[弹幕插件] 所有配置已重新加载。");
             }
             catch (Exception ex)
@@ -152,7 +152,7 @@ namespace BarragePlugin
         {
             if (args.Parameters.Count < 1)
             {
-                args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
+                args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
                 return;
             }
 
@@ -187,7 +187,6 @@ namespace BarragePlugin
                 return;
             }
 
-            // 解析直接参数（临时预设）
             if (!ParseCommonParams(args, out int projectileId, out float velX, out float velY, out int count, out float range,
                 out float offsetX, out float offsetY, out int damage, out int areaDamage, out float damageRadius, out int paramIndex))
                 return;
@@ -202,10 +201,9 @@ namespace BarragePlugin
             if (!TryGetPlayerCenter(args, target, out Vector2 centerPos, out int ownerId))
                 return;
 
-            // 解析所有后续参数
             if (!ParseFullParameters(args, paramIndex, out int delay, out int buffId, out int buffDuration,
                 out int spawnNpcId, out int spawnNpcCount, out int splitCount, out float splitVelX, out float splitVelY,
-                out float splitSpreadX, out float splitSpreadY, out float scatterAngle, out bool shootOriginal,
+                out float scatterAngle, out bool shootOriginal,
                 out bool instantDestroy, out int splitLevels, out int splitInterval, out int childId, out int childCount,
                 out float childVelX, out float childVelY, out int childDamage, out float childScatterAngle, out int healAmount,
                 out float ai0, out float ai1, out float ai2, out int aiStyle, out int duration))
@@ -216,7 +214,7 @@ namespace BarragePlugin
 
             Preset simplePreset = BuildTemporaryPreset(projectileId, velX, velY, count, range, offsetX, offsetY, damage,
                 areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY,
-                splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId,
+                scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId,
                 childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, ai0, ai1, ai2, aiStyle, duration);
 
             _generator.ScheduleBarrage(args.Player, centerPos, ownerId, simplePreset);
@@ -227,7 +225,7 @@ namespace BarragePlugin
         {
             if (args.Parameters.Count < 2)
             {
-                args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [分裂间隔X] [分裂间隔Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
+                args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
                 return;
             }
 
@@ -292,7 +290,7 @@ namespace BarragePlugin
 
             if (!ParseFullParameters(args, paramIndex, out int delay, out int buffId, out int buffDuration,
                 out int spawnNpcId, out int spawnNpcCount, out int splitCount, out float splitVelX, out float splitVelY,
-                out float splitSpreadX, out float splitSpreadY, out float scatterAngle, out bool shootOriginal,
+                out float scatterAngle, out bool shootOriginal,
                 out bool instantDestroy, out int splitLevels, out int splitInterval, out int childId, out int childCount,
                 out float childVelX, out float childVelY, out int childDamage, out float childScatterAngle, out int healAmount,
                 out float ai0, out float ai1, out float ai2, out int aiStyle, out int duration))
@@ -303,7 +301,7 @@ namespace BarragePlugin
 
             Preset simplePreset = BuildTemporaryPreset(projectileId, velX, velY, count, range, offsetX, offsetY, damage,
                 areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY,
-                splitSpreadX, splitSpreadY, scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId,
+                scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId,
                 childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, ai0, ai1, ai2, aiStyle, duration);
 
             _generator.ScheduleBarrage(args.Player, center, args.Player.Index, simplePreset);
@@ -443,7 +441,7 @@ namespace BarragePlugin
             out int delay, out int buffId, out int buffDuration,
             out int spawnNpcId, out int spawnNpcCount,
             out int splitCount, out float splitVelX, out float splitVelY,
-            out float splitSpreadX, out float splitSpreadY, out float scatterAngle,
+            out float scatterAngle,
             out bool shootOriginal, out bool instantDestroy,
             out int splitLevels, out int splitInterval,
             out int childId, out int childCount,
@@ -457,7 +455,7 @@ namespace BarragePlugin
             delay = 0; buffId = 0; buffDuration = 0;
             spawnNpcId = 0; spawnNpcCount = 0;
             splitCount = 1; splitVelX = 0f; splitVelY = 0f;
-            splitSpreadX = 0f; splitSpreadY = 0f; scatterAngle = 0f;
+            scatterAngle = 0f;
             shootOriginal = true; instantDestroy = false;
             splitLevels = 1; splitInterval = 0;
             childId = 0; childCount = 0;
@@ -475,8 +473,6 @@ namespace BarragePlugin
                 if (idx < args.Parameters.Count && int.TryParse(args.Parameters[idx], out int sc)) { splitCount = sc; idx++; }
                 if (idx < args.Parameters.Count && float.TryParse(args.Parameters[idx], out float svx)) { splitVelX = svx; idx++; }
                 if (idx < args.Parameters.Count && float.TryParse(args.Parameters[idx], out float svy)) { splitVelY = svy; idx++; }
-                if (idx < args.Parameters.Count && float.TryParse(args.Parameters[idx], out float ssx)) { splitSpreadX = ssx; idx++; }
-                if (idx < args.Parameters.Count && float.TryParse(args.Parameters[idx], out float ssy)) { splitSpreadY = ssy; idx++; }
                 if (idx < args.Parameters.Count && float.TryParse(args.Parameters[idx], out float sa)) { scatterAngle = sa; idx++; }
                 if (idx < args.Parameters.Count && int.TryParse(args.Parameters[idx], out int so)) { shootOriginal = so != 0; idx++; }
                 if (idx < args.Parameters.Count && int.TryParse(args.Parameters[idx], out int id)) { instantDestroy = id != 0; idx++; }
@@ -506,7 +502,7 @@ namespace BarragePlugin
         private Preset BuildTemporaryPreset(int projectileId, float velX, float velY, int count, float range,
             float offsetX, float offsetY, int damage, int areaDamage, float damageRadius,
             int delay, int buffId, int buffDuration, int spawnNpcId, int spawnNpcCount,
-            int splitCount, float splitVelX, float splitVelY, float splitSpreadX, float splitSpreadY, float scatterAngle,
+            int splitCount, float splitVelX, float splitVelY, float scatterAngle,
             bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
             int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
             int healAmount, float ai0, float ai1, float ai2, int aiStyle, int duration)
@@ -552,10 +548,6 @@ namespace BarragePlugin
                     每层分裂个数 = splitCount,
                     分裂速度X = splitVelX,
                     分裂速度Y = splitVelY,
-                    分裂间隔X = splitSpreadX,
-                    分裂间隔Y = splitSpreadY,
-                    散射角度 = scatterAngle,
-                    启用传统 = false,
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
@@ -618,7 +610,6 @@ namespace BarragePlugin
             Vector2 fixedOffset = new Vector2(preset.原始.X轴偏移, preset.原始.Y轴偏移);
             Vector2 baseVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
 
-            // 计算治疗中心
             Vector2 healCenter = Vector2.Zero;
             List<Vector2> spawnPositions = new List<Vector2>();
 
@@ -635,7 +626,6 @@ namespace BarragePlugin
             }
             if (spawnPositions.Count > 0) healCenter /= spawnPositions.Count;
 
-            // 治疗
             if (preset.加血量 > 0 && preset.伤害半径 > 0)
             {
                 Main.QueueMainThreadAction(() =>
@@ -648,7 +638,6 @@ namespace BarragePlugin
                 });
             }
 
-            // 生成原始弹幕
             for (int i = 0; i < preset.原始.数量; i++)
             {
                 int spawnForThis = preset.召唤总数 / preset.原始.数量;
@@ -797,210 +786,8 @@ namespace BarragePlugin
             Vector2 baseVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
             List<Vector2> newPositions = new List<Vector2>();
 
-            // 优先级：传统 > 环形/阵列 > 差度位/差度/差位 > 无分裂
-            if (preset.分裂.启用传统)
-            {
-                Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
-                    new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
-
-                for (int p = 0; p < parentPositions.Count; p++)
-                {
-                    Vector2 pos = parentPositions[p];
-                    for (int s = 0; s < preset.分裂.每层分裂个数 - 1; s++)
-                    {
-                        Vector2 vel;
-                        if (preset.分裂.散射角度 > 0f)
-                        {
-                            float baseAngle = (float)Math.Atan2(baseSplitVel.Y, baseSplitVel.X);
-                            float baseSpeed = baseSplitVel.Length();
-                            if (baseSpeed < 0.001f) baseSpeed = 1f;
-                            float halfAngle = preset.分裂.散射角度 * 0.5f * (float)Math.PI / 180f;
-                            float t = (preset.分裂.每层分裂个数 - 1 > 1) ? (float)s / (preset.分裂.每层分裂个数 - 2) : 0.5f;
-                            float offsetAngle = -halfAngle + 2 * halfAngle * t;
-                            float newAngle = baseAngle + offsetAngle;
-                            vel = new Vector2((float)Math.Cos(newAngle) * baseSpeed, (float)Math.Sin(newAngle) * baseSpeed);
-                        }
-                        else if (preset.分裂.分裂间隔X != 0f || preset.分裂.分裂间隔Y != 0f)
-                        {
-                            float k = s - (preset.分裂.每层分裂个数 - 2) / 2f;
-                            vel = new Vector2(baseSplitVel.X + k * preset.分裂.分裂间隔X, baseSplitVel.Y + k * preset.分裂.分裂间隔Y);
-                        }
-                        else
-                        {
-                            vel = baseSplitVel;
-                        }
-
-                        int projIndex = Projectile.NewProjectile(
-                            new EntitySource_WorldEvent(),
-                            pos.X, pos.Y,
-                            vel.X, vel.Y,
-                            preset.原始.弹幕ID,
-                            preset.原始.伤害,
-                            0f,
-                            owner,
-                            preset.分裂.AI0,
-                            preset.分裂.AI1,
-                            preset.分裂.AI2,
-                            null
-                        );
-                        if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                        {
-                            ApplyAreaEffects(pos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
-                            if (preset.立即消失)
-                            {
-                                Main.projectile[projIndex].active = false;
-                                NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                            }
-                            else
-                            {
-                                if (preset.分裂.持续时间 > 0)
-                                {
-                                    Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
-                                }
-                                if (preset.分裂.AI风格 >= 0)
-                                {
-                                    Main.projectile[projIndex].aiStyle = preset.分裂.AI风格;
-                                }
-                                Main.projectile[projIndex].netUpdate = true;
-                                NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                newPositions.Add(pos);
-                            }
-                        }
-                    }
-                }
-            }
-            else if (preset.分裂.启用环形 || preset.分裂.启用阵列)
-            {
-                // 环形散射
-                if (preset.分裂.启用环形)
-                {
-                    int ringCount = preset.分裂.环形数量;
-                    if (ringCount > 0)
-                    {
-                        float angleStep = preset.分裂.环形角度步长;
-                        if (angleStep == 0) angleStep = 360f / ringCount;
-
-                        Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
-                            new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
-
-                        for (int p = 0; p < parentPositions.Count; p++)
-                        {
-                            Vector2 pos = parentPositions[p];
-                            for (int s = 0; s < ringCount; s++)
-                            {
-                                float angle = preset.分裂.环形起始角度 + s * angleStep;
-                                float rad = angle * MathHelper.Pi / 180f;
-                                Vector2 offset = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad)) * preset.分裂.环形半径;
-                                Vector2 spawnPos = pos + offset;
-                                Vector2 velocity = baseSplitVel;
-
-                                int projIndex = Projectile.NewProjectile(
-                                    new EntitySource_WorldEvent(),
-                                    spawnPos.X, spawnPos.Y,
-                                    velocity.X, velocity.Y,
-                                    preset.原始.弹幕ID,
-                                    preset.原始.伤害,
-                                    0f,
-                                    owner,
-                                    preset.分裂.AI0,
-                                    preset.分裂.AI1,
-                                    preset.分裂.AI2,
-                                    null
-                                );
-                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                                {
-                                    ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
-                                    if (preset.立即消失)
-                                    {
-                                        Main.projectile[projIndex].active = false;
-                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    }
-                                    else
-                                    {
-                                        if (preset.分裂.持续时间 > 0)
-                                        {
-                                            Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
-                                        }
-                                        if (preset.分裂.AI风格 >= 0)
-                                        {
-                                            Main.projectile[projIndex].aiStyle = preset.分裂.AI风格;
-                                        }
-                                        Main.projectile[projIndex].netUpdate = true;
-                                        NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                        newPositions.Add(spawnPos);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 直线阵列
-                if (preset.分裂.启用阵列)
-                {
-                    int arrayCnt = preset.分裂.阵列数量;
-                    if (arrayCnt > 0)
-                    {
-                        Vector2 dir = new Vector2(preset.分裂.阵列方向X, preset.分裂.阵列方向Y);
-                        if (dir.Length() < 0.001f) dir = Vector2.UnitX;
-                        dir.Normalize();
-                        Vector2 perp = new Vector2(-dir.Y, dir.X);
-
-                        Vector2 baseSplitVel = (preset.分裂.分裂速度X != 0f || preset.分裂.分裂速度Y != 0f) ?
-                            new Vector2(preset.分裂.分裂速度X, preset.分裂.分裂速度Y) : baseVel;
-
-                        for (int p = 0; p < parentPositions.Count; p++)
-                        {
-                            Vector2 pos = parentPositions[p];
-                            for (int s = 0; s < arrayCnt; s++)
-                            {
-                                float offsetAmt = (s - (arrayCnt - 1) / 2f);
-                                Vector2 offset = dir * offsetAmt * preset.分裂.阵列X间距 + perp * offsetAmt * preset.分裂.阵列Y间距;
-                                Vector2 spawnPos = pos + offset;
-                                Vector2 velocity = baseSplitVel;
-
-                                int projIndex = Projectile.NewProjectile(
-                                    new EntitySource_WorldEvent(),
-                                    spawnPos.X, spawnPos.Y,
-                                    velocity.X, velocity.Y,
-                                    preset.原始.弹幕ID,
-                                    preset.原始.伤害,
-                                    0f,
-                                    owner,
-                                    preset.分裂.AI0,
-                                    preset.分裂.AI1,
-                                    preset.分裂.AI2,
-                                    null
-                                );
-                                if (projIndex >= 0 && projIndex < Main.maxProjectiles)
-                                {
-                                    ApplyAreaEffects(spawnPos, preset.范围伤害, preset.伤害半径, preset.BuffID, preset.Buff时长, 0, 0);
-                                    if (preset.立即消失)
-                                    {
-                                        Main.projectile[projIndex].active = false;
-                                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    }
-                                    else
-                                    {
-                                        if (preset.分裂.持续时间 > 0)
-                                        {
-                                            Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
-                                        }
-                                        if (preset.分裂.AI风格 >= 0)
-                                        {
-                                            Main.projectile[projIndex].aiStyle = preset.分裂.AI风格;
-                                        }
-                                        Main.projectile[projIndex].netUpdate = true;
-                                        NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                        newPositions.Add(spawnPos);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            else if (preset.分裂.启用差度位 || preset.分裂.启用差度 || preset.分裂.启用差位)
+            // 仅保留新分裂模式
+            if (preset.分裂.启用差度位 || preset.分裂.启用差度 || preset.分裂.启用差位)
             {
                 // 差度位模式（环形散射，半径和角度可控）
                 if (preset.分裂.启用差度位 && preset.分裂.差度位射数 > 0 && preset.分裂.差度位半径 > 0)

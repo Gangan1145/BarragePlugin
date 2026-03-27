@@ -51,43 +51,18 @@ namespace BarragePlugin
         [JsonProperty("每层分裂个数")] public int 每层分裂个数 { get; set; } = 1;
         [JsonProperty("分裂速度X")] public float 分裂速度X { get; set; } = 0f;
         [JsonProperty("分裂速度Y")] public float 分裂速度Y { get; set; } = 0f;
-        [JsonProperty("分裂间隔X")] public float 分裂间隔X { get; set; } = 0f;
-        [JsonProperty("分裂间隔Y")] public float 分裂间隔Y { get; set; } = 0f;
-        [JsonProperty("散射角度")] public float 散射角度 { get; set; } = 0f;
-        [JsonProperty("启用传统")] public bool 启用传统 { get; set; } = false;
 
-        [JsonProperty("启用环形")] public bool 启用环形 { get; set; } = false;
-        [JsonProperty("环形起始角度")] public float 环形起始角度 { get; set; } = 0f;
-        [JsonProperty("环形数量")] public int 环形数量 { get; set; } = 0;
-        [JsonProperty("环形角度步长")] public float 环形角度步长 { get; set; } = 0f;
-        [JsonProperty("环形半径")] public float 环形半径 { get; set; } = 0f;
-        [JsonProperty("环形内嵌套")] public bool 环形内嵌套 { get; set; } = false;
-
-        [JsonProperty("启用内层环形")] public bool 启用内层环形 { get; set; } = false;
-        [JsonProperty("内层环形数量")] public int 内层环形数量 { get; set; } = 0;
-        [JsonProperty("内层环形角度步长")] public float 内层环形角度步长 { get; set; } = 0f;
-        [JsonProperty("内层环形半径")] public float 内层环形半径 { get; set; } = 0f;
-
-        [JsonProperty("启用阵列")] public bool 启用阵列 { get; set; } = false;
-        [JsonProperty("阵列数量")] public int 阵列数量 { get; set; } = 0;
-        [JsonProperty("阵列X间距")] public float 阵列X间距 { get; set; } = 0f;
-        [JsonProperty("阵列Y间距")] public float 阵列Y间距 { get; set; } = 0f;
-        [JsonProperty("阵列方向X")] public float 阵列方向X { get; set; } = 1f;
-        [JsonProperty("阵列方向Y")] public float 阵列方向Y { get; set; } = 0f;
-
-        // 新增：差度位模式
+        // 新分裂模式
         [JsonProperty("启用差度位")] public bool 启用差度位 { get; set; } = false;
         [JsonProperty("差度位始角")] public float 差度位始角 { get; set; } = 0f;
         [JsonProperty("差度位射数")] public int 差度位射数 { get; set; } = 0;
         [JsonProperty("差度位射角")] public float 差度位射角 { get; set; } = 0f;
         [JsonProperty("差度位半径")] public float 差度位半径 { get; set; } = 0f;
 
-        // 新增：差度模式
         [JsonProperty("启用差度")] public bool 启用差度 { get; set; } = false;
         [JsonProperty("差度射数")] public int 差度射数 { get; set; } = 0;
         [JsonProperty("差度射角")] public float 差度射角 { get; set; } = 0f;
 
-        // 新增：差位模式
         [JsonProperty("启用差位")] public bool 启用差位 { get; set; } = false;
         [JsonProperty("差位射数")] public int 差位射数 { get; set; } = 0;
         [JsonProperty("差位偏移X")] public float 差位偏移X { get; set; } = 0f;
@@ -221,26 +196,6 @@ namespace BarragePlugin
       ""每层分裂个数"": 1,
       ""分裂速度X"": 0.0,
       ""分裂速度Y"": 0.0,
-      ""分裂间隔X"": 0.0,
-      ""分裂间隔Y"": 0.0,
-      ""散射角度"": 0.0,
-      ""启用传统"": false,
-      ""启用环形"": false,
-      ""环形起始角度"": 0.0,
-      ""环形数量"": 0,
-      ""环形角度步长"": 0.0,
-      ""环形半径"": 0.0,
-      ""环形内嵌套"": false,
-      ""启用内层环形"": false,
-      ""内层环形数量"": 0,
-      ""内层环形角度步长"": 0.0,
-      ""内层环形半径"": 0.0,
-      ""启用阵列"": false,
-      ""阵列数量"": 0,
-      ""阵列X间距"": 0.0,
-      ""阵列Y间距"": 0.0,
-      ""阵列方向X"": 1.0,
-      ""阵列方向Y"": 0.0,
       ""启用差度位"": false,
       ""差度位始角"": 0.0,
       ""差度位射数"": 0,
