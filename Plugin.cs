@@ -29,15 +29,11 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
-        public override Version Version => new(2026, 3, 28, 2);   // 指令等待时间延长60帧
+        public override Version Version => new(2026, 3, 28, 3);   // 改用独立定时器强制销毁弹幕
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
         private BarrageGenerator _generator;
-
-        // 弹幕到期管理（基于游戏时间毫秒）
-        private Dictionary<int, (long ExpireTime, int ProjType)> _expireInfos = new Dictionary<int, (long, int)>();
-        private readonly object _expireLock = new();
 
         public Barrage(Main game) : base(game) { }
 
@@ -45,7 +41,7 @@ namespace BarragePlugin
         {
             _presetConfig.Load();
             _fontConfig.Load();
-            _generator = new BarrageGenerator(_fontConfig, this); // 传入 this 以便注册到期
+            _generator = new BarrageGenerator(_fontConfig);
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
             {
@@ -70,9 +66,6 @@ namespace BarragePlugin
             {
                 HelpText = "用法：/btext <文字> [弹幕ID] [缩放] [字符间距] [玩家名]"
             });
-
-            // 注册游戏更新钩子，用于检查弹幕到期
-            ServerApi.Hooks.GameUpdate.Register(this, OnGameUpdate);
         }
 
         protected override void Dispose(bool disposing)
@@ -83,53 +76,9 @@ namespace BarragePlugin
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageNpcCommand);
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == ReloadCommand);
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageTextCommand);
-                ServerApi.Hooks.GameUpdate.Deregister(this, OnGameUpdate);
-                lock (_expireLock) { _expireInfos.Clear(); }
+                _generator?.Dispose();
             }
             base.Dispose(disposing);
-        }
-
-        // 注册弹幕到期
-        public void RegisterExpire(int projIndex, int projType, int durationFrames)
-        {
-            if (durationFrames <= 0) return;
-            long expireTime = (long)(Main.gameTimeCache.TotalGameTime.TotalMilliseconds) + durationFrames * 16; // 假设 60 帧，每帧约 16.67ms
-            lock (_expireLock)
-            {
-                _expireInfos[projIndex] = (expireTime, projType);
-            }
-            TShock.Log.ConsoleInfo($"[弹幕插件] 弹幕 {projIndex} (类型 {projType}) 注册到期，持续时间 {durationFrames} 帧");
-        }
-
-        // 每帧检查到期弹幕
-        private void OnGameUpdate(EventArgs args)
-        {
-            if (_expireInfos.Count == 0) return;
-            long now = (long)(Main.gameTimeCache.TotalGameTime.TotalMilliseconds);
-            List<int> toRemove = new List<int>();
-            lock (_expireLock)
-            {
-                foreach (var kvp in _expireInfos)
-                {
-                    if (now >= kvp.Value.ExpireTime)
-                    {
-                        int idx = kvp.Key;
-                        int expectedType = kvp.Value.ProjType;
-                        if (idx >= 0 && idx < Main.maxProjectiles && Main.projectile[idx].active && Main.projectile[idx].type == expectedType)
-                        {
-                            Main.projectile[idx].active = false;
-                            NetMessage.SendData(28, -1, -1, null, idx, 0f, 0f, 0f, 0, 0, 0);
-                            TShock.Log.ConsoleInfo($"[弹幕插件] 弹幕 {idx} (类型 {expectedType}) 已到期销毁");
-                        }
-                        else
-                        {
-                            TShock.Log.ConsoleInfo($"[弹幕插件] 弹幕 {idx} 已消失或类型不匹配，跳过销毁");
-                        }
-                        toRemove.Add(idx);
-                    }
-                }
-                foreach (int idx in toRemove) _expireInfos.Remove(idx);
-            }
         }
 
         // ==================== 重载指令 ====================
@@ -139,7 +88,7 @@ namespace BarragePlugin
             {
                 _presetConfig.Load();
                 _fontConfig.Load();
-                _generator = new BarrageGenerator(_fontConfig, this);
+                _generator = new BarrageGenerator(_fontConfig);
                 args.Player.SendSuccessMessage("[弹幕插件] 所有配置已重新加载。");
             }
             catch (Exception ex)
@@ -623,15 +572,27 @@ namespace BarragePlugin
     }
 
     // ==================== 弹幕生成器（核心逻辑） ====================
-    public class BarrageGenerator
+    public class BarrageGenerator : IDisposable
     {
         private TextFontConfig _fontConfig;
-        private Barrage _parent;
+        private List<Task> _pendingTasks = new();
+        private readonly object _taskLock = new();
 
-        public BarrageGenerator(TextFontConfig fontConfig, Barrage parent)
+        public BarrageGenerator(TextFontConfig fontConfig)
         {
             _fontConfig = fontConfig;
-            _parent = parent;
+        }
+
+        public void Dispose()
+        {
+            lock (_taskLock)
+            {
+                foreach (var task in _pendingTasks)
+                {
+                    try { task.Dispose(); } catch { }
+                }
+                _pendingTasks.Clear();
+            }
         }
 
         public void ScheduleBarrage(TSPlayer executor, Vector2 center, int owner, Preset preset)
@@ -672,6 +633,26 @@ namespace BarragePlugin
                         executor.SendSuccessMessage($"弹幕生成完成{(maxDuration > 0 ? $"，将在 {maxDuration} 帧后消失" : "")}");
                 });
             });
+        }
+
+        private async void ScheduleDestroy(int projIndex, int projType, int durationFrames)
+        {
+            if (durationFrames <= 0) return;
+            var task = Task.Run(async () =>
+            {
+                await Task.Delay(durationFrames * 16);
+                Main.QueueMainThreadAction(() =>
+                {
+                    if (projIndex >= 0 && projIndex < Main.maxProjectiles && Main.projectile[projIndex].active && Main.projectile[projIndex].type == projType)
+                    {
+                        Main.projectile[projIndex].active = false;
+                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
+                        TShock.Log.ConsoleInfo($"[弹幕插件] 弹幕 {projIndex} (类型 {projType}) 已定时销毁");
+                    }
+                });
+            });
+            lock (_taskLock) _pendingTasks.Add(task);
+            task.ContinueWith(t => { lock (_taskLock) _pendingTasks.Remove(t); });
         }
 
         private void GenerateOriginal(Vector2 center, int owner, Preset preset)
@@ -746,7 +727,7 @@ namespace BarragePlugin
                         }
                         Main.projectile[projIndex].netUpdate = true;
                         NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                        _parent.RegisterExpire(projIndex, preset.原始.弹幕ID, preset.原始.持续时间);
+                        ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.原始.持续时间);
                     }
                 }
             }
@@ -824,7 +805,7 @@ namespace BarragePlugin
                             }
                             Main.projectile[projIndex].netUpdate = true;
                             NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                            _parent.RegisterExpire(projIndex, actualChildId, preset.子弹幕.持续时间);
+                            ScheduleDestroy(projIndex, actualChildId, preset.子弹幕.持续时间);
                         }
                     }
                 }
@@ -912,7 +893,7 @@ namespace BarragePlugin
                                     }
                                     Main.projectile[projIndex].netUpdate = true;
                                     NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    _parent.RegisterExpire(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
+                                    ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
                                     newPositions.Add(spawnPos);
                                 }
                             }
@@ -973,7 +954,7 @@ namespace BarragePlugin
                                     }
                                     Main.projectile[projIndex].netUpdate = true;
                                     NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    _parent.RegisterExpire(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
+                                    ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
                                     newPositions.Add(pos);
                                 }
                             }
@@ -1030,7 +1011,7 @@ namespace BarragePlugin
                                     }
                                     Main.projectile[projIndex].netUpdate = true;
                                     NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    _parent.RegisterExpire(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
+                                    ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
                                     newPositions.Add(spawnPos);
                                 }
                             }
