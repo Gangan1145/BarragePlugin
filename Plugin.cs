@@ -29,7 +29,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
-        public override Version Version => new(2026, 3, 28, 1);   // 延长指令反馈时间到弹幕持续时间之后
+        public override Version Version => new(2026, 3, 28, 2);   // 指令等待时间延长60帧
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -655,10 +655,10 @@ namespace BarragePlugin
                     await GenerateSplitAsync(parentPositions, owner, preset, 0);
                 }
 
-                // 等待弹幕预计消失时间（假设每帧 16 毫秒）
+                // 等待弹幕预计消失时间 + 额外60帧（约1秒）
                 if (maxDuration > 0)
                 {
-                    await Task.Delay(maxDuration * 16);
+                    await Task.Delay((maxDuration + 60) * 16);
                 }
                 else
                 {
