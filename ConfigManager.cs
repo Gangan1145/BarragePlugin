@@ -24,7 +24,6 @@ namespace BarragePlugin
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
         [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
-        [JsonProperty("持续时间(帧)")] public int 持续时间 { get; set; } = -1;
     }
 
     public class ChildProjectile
@@ -40,7 +39,6 @@ namespace BarragePlugin
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
         [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
-        [JsonProperty("持续时间(帧)")] public int 持续时间 { get; set; } = -1;
     }
 
     public class SplitProjectile
@@ -72,7 +70,6 @@ namespace BarragePlugin
         [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
         [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
         [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
-        [JsonProperty("持续时间(帧)")] public int 持续时间 { get; set; } = -1;
     }
 
     public class Preset
@@ -172,8 +169,7 @@ namespace BarragePlugin
       ""AI0"": 0.0,
       ""AI1"": 0.0,
       ""AI2"": 0.0,
-      ""AI风格"": -1,
-      ""持续时间(帧)"": -1
+      ""AI风格"": -1
     },
     ""子弹幕"": {
       ""是否触发"": true,
@@ -186,8 +182,7 @@ namespace BarragePlugin
       ""AI0"": 0.0,
       ""AI1"": 0.0,
       ""AI2"": 0.0,
-      ""AI风格"": -1,
-      ""持续时间(帧)"": -1
+      ""AI风格"": -1
     },
     ""分裂弹"": {
       ""是否触发"": true,
@@ -211,8 +206,7 @@ namespace BarragePlugin
       ""AI0"": 0.0,
       ""AI1"": 0.0,
       ""AI2"": 0.0,
-      ""AI风格"": -1,
-      ""持续时间(帧)"": -1
+      ""AI风格"": -1
     },
     ""延时(ms)"": 0,
     ""加血量"": 0,

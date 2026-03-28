@@ -28,8 +28,8 @@ namespace BarragePlugin
     {
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
-        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
-        public override Version Version => new(2026, 3, 28, 3);   // 改用独立定时器强制销毁弹幕
+        public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格）。";
+        public override Version Version => new(2026, 3, 28, 4);   // 移除持续时间功能
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -45,14 +45,14 @@ namespace BarragePlugin
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
             {
-                HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
+                HelpText = "用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格]\n" +
                            "或 /bp preset <预设名> [玩家名]\n" +
                            "或 /bp preset list"
             });
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarrageNpcCommand, "bn", "barragenpc")
             {
-                HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)]\n" +
+                HelpText = "用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格]\n" +
                            "或 /bn preset <预设名> <NPC ID>\n" +
                            "或 /bn preset list"
             });
@@ -76,7 +76,6 @@ namespace BarragePlugin
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageNpcCommand);
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == ReloadCommand);
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageTextCommand);
-                _generator?.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -153,7 +152,7 @@ namespace BarragePlugin
         {
             if (args.Parameters.Count < 1)
             {
-                args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
+                args.Player.SendErrorMessage("用法：/bp <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] [玩家名] [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] 或 /bp preset <预设名> [玩家名] 或 /bp preset list");
                 return;
             }
 
@@ -209,7 +208,7 @@ namespace BarragePlugin
                 out float scatterAngle, out bool shootOriginal,
                 out bool instantDestroy, out int splitLevels, out int splitInterval, out int childId, out int childCount,
                 out float childVelX, out float childVelY, out int childDamage, out float childScatterAngle, out int healAmount,
-                out float ai0, out float ai1, out float ai2, out int aiStyle, out int duration))
+                out float ai0, out float ai1, out float ai2, out int aiStyle))
             {
                 args.Player.SendErrorMessage("参数解析失败，请检查输入格式。");
                 return;
@@ -218,7 +217,7 @@ namespace BarragePlugin
             Preset simplePreset = BuildTemporaryPreset(projectileId, velX, velY, count, range, offsetX, offsetY, damage,
                 areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY,
                 scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId,
-                childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, ai0, ai1, ai2, aiStyle, duration);
+                childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, ai0, ai1, ai2, aiStyle);
 
             _generator.ScheduleBarrage(args.Player, centerPos, ownerId, simplePreset);
         }
@@ -228,7 +227,7 @@ namespace BarragePlugin
         {
             if (args.Parameters.Count < 2)
             {
-                args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] [持续时间(帧)] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
+                args.Player.SendErrorMessage("用法：/bn <弹幕ID> [速度X] [速度Y] [数量] [范围] [X偏移] [Y偏移] [伤害] [范围伤害] [伤害半径] <NPC ID> [延时(ms)] [Buff ID] [Buff时长(秒)] [召唤怪物ID] [召唤总数] [每层分裂个数] [分裂速度X] [分裂速度Y] [散射角度] [发射原始(1/0)] [立即消失(1/0)] [分裂次数] [分裂间隔(ms)] [子弹幕ID] [子弹幕数量] [子弹幕速度X] [子弹幕速度Y] [子弹幕伤害] [子弹幕散布角度] [加血量] [AI0] [AI1] [AI2] [AI风格] 或 /bn preset <预设名> <NPC ID> 或 /bn preset list");
                 return;
             }
 
@@ -296,7 +295,7 @@ namespace BarragePlugin
                 out float scatterAngle, out bool shootOriginal,
                 out bool instantDestroy, out int splitLevels, out int splitInterval, out int childId, out int childCount,
                 out float childVelX, out float childVelY, out int childDamage, out float childScatterAngle, out int healAmount,
-                out float ai0, out float ai1, out float ai2, out int aiStyle, out int duration))
+                out float ai0, out float ai1, out float ai2, out int aiStyle))
             {
                 args.Player.SendErrorMessage("参数解析失败，请检查输入格式。");
                 return;
@@ -305,7 +304,7 @@ namespace BarragePlugin
             Preset simplePreset = BuildTemporaryPreset(projectileId, velX, velY, count, range, offsetX, offsetY, damage,
                 areaDamage, damageRadius, delay, buffId, buffDuration, spawnNpcId, spawnNpcCount, splitCount, splitVelX, splitVelY,
                 scatterAngle, shootOriginal, instantDestroy, splitLevels, splitInterval, childId,
-                childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, ai0, ai1, ai2, aiStyle, duration);
+                childCount, childVelX, childVelY, childDamage, childScatterAngle, healAmount, ai0, ai1, ai2, aiStyle);
 
             _generator.ScheduleBarrage(args.Player, center, args.Player.Index, simplePreset);
         }
@@ -450,7 +449,7 @@ namespace BarragePlugin
             out int childId, out int childCount,
             out float childVelX, out float childVelY, out int childDamage, out float childScatterAngle,
             out int healAmount,
-            out float ai0, out float ai1, out float ai2, out int aiStyle, out int duration)
+            out float ai0, out float ai1, out float ai2, out int aiStyle)
         {
             int idx = startIndex;
 
@@ -464,7 +463,7 @@ namespace BarragePlugin
             childId = 0; childCount = 0;
             childVelX = 0f; childVelY = 0f; childDamage = 0; childScatterAngle = 0f;
             healAmount = 0;
-            ai0 = 0f; ai1 = 0f; ai2 = 0f; aiStyle = -1; duration = -1;
+            ai0 = 0f; ai1 = 0f; ai2 = 0f; aiStyle = -1;
 
             try
             {
@@ -492,7 +491,6 @@ namespace BarragePlugin
                 if (idx < args.Parameters.Count && float.TryParse(args.Parameters[idx], out float a1)) { ai1 = a1; idx++; }
                 if (idx < args.Parameters.Count && float.TryParse(args.Parameters[idx], out float a2)) { ai2 = a2; idx++; }
                 if (idx < args.Parameters.Count && int.TryParse(args.Parameters[idx], out int ast)) { aiStyle = ast; idx++; }
-                if (idx < args.Parameters.Count && int.TryParse(args.Parameters[idx], out int dur)) { duration = dur; idx++; }
 
                 return true;
             }
@@ -508,7 +506,7 @@ namespace BarragePlugin
             int splitCount, float splitVelX, float splitVelY, float scatterAngle,
             bool shootOriginal, bool instantDestroy, int splitLevels, int splitInterval,
             int childId, int childCount, float childVelX, float childVelY, int childDamage, float childScatterAngle,
-            int healAmount, float ai0, float ai1, float ai2, int aiStyle, int duration)
+            int healAmount, float ai0, float ai1, float ai2, int aiStyle)
         {
             return new Preset
             {
@@ -525,8 +523,7 @@ namespace BarragePlugin
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
-                    AI风格 = aiStyle,
-                    持续时间 = duration
+                    AI风格 = aiStyle
                 },
                 子弹幕 = new ChildProjectile
                 {
@@ -540,8 +537,7 @@ namespace BarragePlugin
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
-                    AI风格 = aiStyle,
-                    持续时间 = duration
+                    AI风格 = aiStyle
                 },
                 分裂 = new SplitProjectile
                 {
@@ -554,8 +550,7 @@ namespace BarragePlugin
                     AI0 = ai0,
                     AI1 = ai1,
                     AI2 = ai2,
-                    AI风格 = aiStyle,
-                    持续时间 = duration
+                    AI风格 = aiStyle
                 },
                 延时 = delay,
                 加血量 = healAmount,
@@ -572,37 +567,17 @@ namespace BarragePlugin
     }
 
     // ==================== 弹幕生成器（核心逻辑） ====================
-    public class BarrageGenerator : IDisposable
+    public class BarrageGenerator
     {
         private TextFontConfig _fontConfig;
-        private List<Task> _pendingTasks = new();
-        private readonly object _taskLock = new();
 
         public BarrageGenerator(TextFontConfig fontConfig)
         {
             _fontConfig = fontConfig;
         }
 
-        public void Dispose()
-        {
-            lock (_taskLock)
-            {
-                foreach (var task in _pendingTasks)
-                {
-                    try { task.Dispose(); } catch { }
-                }
-                _pendingTasks.Clear();
-            }
-        }
-
         public void ScheduleBarrage(TSPlayer executor, Vector2 center, int owner, Preset preset)
         {
-            // 计算最大持续时间（帧）
-            int maxDuration = 0;
-            if (preset.发射原始) maxDuration = Math.Max(maxDuration, preset.原始.持续时间);
-            if (preset.子弹幕.是否触发) maxDuration = Math.Max(maxDuration, preset.子弹幕.持续时间);
-            if (preset.分裂.是否触发) maxDuration = Math.Max(maxDuration, preset.分裂.持续时间);
-
             Task.Run(async () =>
             {
                 // 生成原始弹幕
@@ -616,43 +591,12 @@ namespace BarragePlugin
                     await GenerateSplitAsync(parentPositions, owner, preset, 0);
                 }
 
-                // 等待弹幕预计消失时间 + 额外60帧（约1秒）
-                if (maxDuration > 0)
-                {
-                    await Task.Delay((maxDuration + 60) * 16);
-                }
-                else
-                {
-                    // 如果持续时间为 -1（永久），则等待 0.5 秒
-                    await Task.Delay(500);
-                }
-
                 Main.QueueMainThreadAction(() =>
                 {
                     if (executor?.Active == true)
-                        executor.SendSuccessMessage($"弹幕生成完成{(maxDuration > 0 ? $"，将在 {maxDuration} 帧后消失" : "")}");
+                        executor.SendSuccessMessage("弹幕生成完成");
                 });
             });
-        }
-
-        private async void ScheduleDestroy(int projIndex, int projType, int durationFrames)
-        {
-            if (durationFrames <= 0) return;
-            var task = Task.Run(async () =>
-            {
-                await Task.Delay(durationFrames * 16);
-                Main.QueueMainThreadAction(() =>
-                {
-                    if (projIndex >= 0 && projIndex < Main.maxProjectiles && Main.projectile[projIndex].active && Main.projectile[projIndex].type == projType)
-                    {
-                        Main.projectile[projIndex].active = false;
-                        NetMessage.SendData(28, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                        TShock.Log.ConsoleInfo($"[弹幕插件] 弹幕 {projIndex} (类型 {projType}) 已定时销毁");
-                    }
-                });
-            });
-            lock (_taskLock) _pendingTasks.Add(task);
-            task.ContinueWith(t => { lock (_taskLock) _pendingTasks.Remove(t); });
         }
 
         private void GenerateOriginal(Vector2 center, int owner, Preset preset)
@@ -717,17 +661,12 @@ namespace BarragePlugin
                     }
                     else
                     {
-                        if (preset.原始.持续时间 > 0)
-                        {
-                            Main.projectile[projIndex].timeLeft = preset.原始.持续时间;
-                        }
                         if (preset.原始.AI风格 >= 0)
                         {
                             Main.projectile[projIndex].aiStyle = preset.原始.AI风格;
                         }
                         Main.projectile[projIndex].netUpdate = true;
                         NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                        ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.原始.持续时间);
                     }
                 }
             }
@@ -795,17 +734,12 @@ namespace BarragePlugin
                         }
                         else
                         {
-                            if (preset.子弹幕.持续时间 > 0)
-                            {
-                                Main.projectile[projIndex].timeLeft = preset.子弹幕.持续时间;
-                            }
                             if (preset.子弹幕.AI风格 >= 0)
                             {
                                 Main.projectile[projIndex].aiStyle = preset.子弹幕.AI风格;
                             }
                             Main.projectile[projIndex].netUpdate = true;
                             NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                            ScheduleDestroy(projIndex, actualChildId, preset.子弹幕.持续时间);
                         }
                     }
                 }
@@ -883,17 +817,12 @@ namespace BarragePlugin
                                 }
                                 else
                                 {
-                                    if (preset.分裂.持续时间 > 0)
-                                    {
-                                        Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
-                                    }
                                     if (preset.分裂.AI风格 >= 0)
                                     {
                                         Main.projectile[projIndex].aiStyle = preset.分裂.AI风格;
                                     }
                                     Main.projectile[projIndex].netUpdate = true;
                                     NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
                                     newPositions.Add(spawnPos);
                                 }
                             }
@@ -944,17 +873,12 @@ namespace BarragePlugin
                                 }
                                 else
                                 {
-                                    if (preset.分裂.持续时间 > 0)
-                                    {
-                                        Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
-                                    }
                                     if (preset.分裂.AI风格 >= 0)
                                     {
                                         Main.projectile[projIndex].aiStyle = preset.分裂.AI风格;
                                     }
                                     Main.projectile[projIndex].netUpdate = true;
                                     NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
                                     newPositions.Add(pos);
                                 }
                             }
@@ -1001,17 +925,12 @@ namespace BarragePlugin
                                 }
                                 else
                                 {
-                                    if (preset.分裂.持续时间 > 0)
-                                    {
-                                        Main.projectile[projIndex].timeLeft = preset.分裂.持续时间;
-                                    }
                                     if (preset.分裂.AI风格 >= 0)
                                     {
                                         Main.projectile[projIndex].aiStyle = preset.分裂.AI风格;
                                     }
                                     Main.projectile[projIndex].netUpdate = true;
                                     NetMessage.SendData(27, -1, -1, null, projIndex, 0f, 0f, 0f, 0, 0, 0);
-                                    ScheduleDestroy(projIndex, preset.原始.弹幕ID, preset.分裂.持续时间);
                                     newPositions.Add(spawnPos);
                                 }
                             }
