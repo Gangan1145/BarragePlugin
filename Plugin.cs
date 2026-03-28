@@ -29,7 +29,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关；支持AI参数设置（AI0, AI1, AI2, AI风格, 持续时间(帧)）。";
-        public override Version Version => new(2026, 3, 28, 0);   // 修复持续时间问题（使用 GameUpdate 强制销毁）
+        public override Version Version => new(2026, 3, 28, 1);   // 延长指令反馈时间到弹幕持续时间之后
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -636,28 +636,40 @@ namespace BarragePlugin
 
         public void ScheduleBarrage(TSPlayer executor, Vector2 center, int owner, Preset preset)
         {
+            // 计算最大持续时间（帧）
+            int maxDuration = 0;
+            if (preset.发射原始) maxDuration = Math.Max(maxDuration, preset.原始.持续时间);
+            if (preset.子弹幕.是否触发) maxDuration = Math.Max(maxDuration, preset.子弹幕.持续时间);
+            if (preset.分裂.是否触发) maxDuration = Math.Max(maxDuration, preset.分裂.持续时间);
+
             Task.Run(async () =>
             {
-                if (preset.发射原始)
-                {
-                    GenerateOriginal(center, owner, preset);
-                }
-                if (preset.子弹幕.是否触发 && preset.子弹幕.数量 > 0)
-                {
-                    GenerateChild(center, owner, preset);
-                }
+                // 生成原始弹幕
+                if (preset.发射原始) GenerateOriginal(center, owner, preset);
+                // 生成子弹幕
+                if (preset.子弹幕.是否触发 && preset.子弹幕.数量 > 0) GenerateChild(center, owner, preset);
+                // 生成分裂弹
                 if (preset.分裂.是否触发 && preset.分裂.分裂次数 > 0 && preset.分裂.每层分裂个数 > 1)
                 {
                     List<Vector2> parentPositions = GetOriginalPositions(center, preset);
                     await GenerateSplitAsync(parentPositions, owner, preset, 0);
                 }
 
-                // 延迟一下再发成功消息，确保网络包已发送
-                await Task.Delay(50);
+                // 等待弹幕预计消失时间（假设每帧 16 毫秒）
+                if (maxDuration > 0)
+                {
+                    await Task.Delay(maxDuration * 16);
+                }
+                else
+                {
+                    // 如果持续时间为 -1（永久），则等待 0.5 秒
+                    await Task.Delay(500);
+                }
+
                 Main.QueueMainThreadAction(() =>
                 {
                     if (executor?.Active == true)
-                        executor.SendSuccessMessage("弹幕生成完成");
+                        executor.SendSuccessMessage($"弹幕生成完成{(maxDuration > 0 ? $"，将在 {maxDuration} 帧后消失" : "")}");
                 });
             });
         }
