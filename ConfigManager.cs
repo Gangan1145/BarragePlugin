@@ -20,10 +20,6 @@ namespace BarragePlugin
         [JsonProperty("X轴偏移")] public float X轴偏移 { get; set; } = 0f;
         [JsonProperty("Y轴偏移")] public float Y轴偏移 { get; set; } = 0f;
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
-        [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
-        [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
-        [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
-        [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
     }
 
     public class ChildProjectile
@@ -35,10 +31,6 @@ namespace BarragePlugin
         [JsonProperty("速度Y")] public float 速度Y { get; set; } = 0f;
         [JsonProperty("伤害")] public int 伤害 { get; set; } = 0;
         [JsonProperty("散布角度")] public float 散布角度 { get; set; } = 0f;
-        [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
-        [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
-        [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
-        [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
     }
 
     public class SplitProjectile
@@ -65,11 +57,6 @@ namespace BarragePlugin
         [JsonProperty("差位射数")] public int 差位射数 { get; set; } = 0;
         [JsonProperty("差位偏移X")] public float 差位偏移X { get; set; } = 0f;
         [JsonProperty("差位偏移Y")] public float 差位偏移Y { get; set; } = 0f;
-
-        [JsonProperty("AI0")] public float AI0 { get; set; } = 0f;
-        [JsonProperty("AI1")] public float AI1 { get; set; } = 0f;
-        [JsonProperty("AI2")] public float AI2 { get; set; } = 0f;
-        [JsonProperty("AI风格")] public int AI风格 { get; set; } = -1;
     }
 
     public class Preset
@@ -165,11 +152,7 @@ namespace BarragePlugin
       ""散布范围"": 0.0,
       ""X轴偏移"": 0.0,
       ""Y轴偏移"": 0.0,
-      ""伤害"": 20,
-      ""AI0"": 0.0,
-      ""AI1"": 0.0,
-      ""AI2"": 0.0,
-      ""AI风格"": -1
+      ""伤害"": 20
     },
     ""子弹幕"": {
       ""是否触发"": true,
@@ -178,11 +161,7 @@ namespace BarragePlugin
       ""速度X"": 0.0,
       ""速度Y"": 0.0,
       ""伤害"": 0,
-      ""散布角度"": 0.0,
-      ""AI0"": 0.0,
-      ""AI1"": 0.0,
-      ""AI2"": 0.0,
-      ""AI风格"": -1
+      ""散布角度"": 0.0
     },
     ""分裂弹"": {
       ""是否触发"": true,
@@ -202,11 +181,7 @@ namespace BarragePlugin
       ""启用差位"": false,
       ""差位射数"": 0,
       ""差位偏移X"": 0.0,
-      ""差位偏移Y"": 0.0,
-      ""AI0"": 0.0,
-      ""AI1"": 0.0,
-      ""AI2"": 0.0,
-      ""AI风格"": -1
+      ""差位偏移Y"": 0.0
     },
     ""延时(ms)"": 0,
     ""加血量"": 0,
