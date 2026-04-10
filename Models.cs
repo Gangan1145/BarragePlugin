@@ -94,4 +94,10 @@ namespace BarragePlugin
         public int Owner { get; set; }
         public int Damage { get; set; } = 0;
     }
+
+    // 召唤物冷却追踪器
+    public class SummonCooldownTracker
+    {
+        public Dictionary<int, DateTime> 上次发射时间 { get; } = new();
+    }
 }

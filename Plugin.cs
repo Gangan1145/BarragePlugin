@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Terraria;
@@ -17,14 +18,17 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关。";
-        public override Version Version => new(2026, 4, 10, 0);   
+        public override Version Version => new(2026, 4, 10, 1);   
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
         private WeaponEffectConfig _weaponConfig = new();
+        private SummonConfig _summonConfig = new();
         private BarrageGenerator _generator;
         private readonly Dictionary<int, DateTime> _lastWeaponEffectTrigger = new();
         private readonly TimeSpan _weaponEffectCooldown = TimeSpan.FromMilliseconds(200);
+        private readonly Dictionary<int, SummonCooldownTracker> _summonCooldowns = new();
+        private CancellationTokenSource _summonLoopCts;
 
         public Barrage(Main game) : base(game) { }
 
@@ -33,6 +37,7 @@ namespace BarragePlugin
             _presetConfig.Load();
             _fontConfig.Load();
             _weaponConfig.Load();
+            _summonConfig.Load();
             _generator = new BarrageGenerator(_fontConfig);
 
             Commands.ChatCommands.Add(new Command("barrage.use", BarragePlayerCommand, "bp", "barrageplayer")
@@ -57,6 +62,7 @@ namespace BarragePlugin
             });
 
             GetDataHandlers.NewProjectile += OnNewProjectile;
+            StartSummonLoop();
         }
 
         protected override void Dispose(bool disposing)
@@ -64,6 +70,7 @@ namespace BarragePlugin
             if (disposing)
             {
                 GetDataHandlers.NewProjectile -= OnNewProjectile;
+                StopSummonLoop();
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarragePlayerCommand);
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == BarrageNpcCommand);
                 Commands.ChatCommands.RemoveAll(c => c.CommandDelegate == ReloadCommand);
@@ -141,6 +148,7 @@ namespace BarragePlugin
                 _presetConfig.Load();
                 _fontConfig.Load();
                 _weaponConfig.Load();
+                _summonConfig.Load();
                 _generator = new BarrageGenerator(_fontConfig);
                 args.Player.SendSuccessMessage("[弹幕插件] 所有配置已重新加载。");
             }
@@ -404,5 +412,146 @@ namespace BarragePlugin
                 召唤怪物ID = spawnId, 召唤总数 = spawnCnt, 立即消失 = instant, 发射原始 = shootOrig
             };
         }
+
+        #region 召唤物弹幕功能
+
+        private void StartSummonLoop()
+        {
+            var settings = _summonConfig.GetSettings();
+            if (!settings.启用) return;
+            _summonLoopCts = new CancellationTokenSource();
+            Task.Run(() => SummonCheckLoop(_summonLoopCts.Token));
+        }
+
+        private void StopSummonLoop()
+        {
+            _summonLoopCts?.Cancel();
+            _summonLoopCts?.Dispose();
+            _summonLoopCts = null;
+        }
+
+        private async Task SummonCheckLoop(CancellationToken token)
+        {
+            var settings = _summonConfig.GetSettings();
+            if (!settings.启用) return;
+
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(settings.检测间隔毫秒, token);
+                    // 需要在主线程访问玩家数据
+                    Main.QueueMainThreadAction(() =>
+                    {
+                        foreach (var pl in TShock.Players)
+                        {
+                            if (pl?.Active != true) continue;
+
+                            // 检查玩家手持的召唤武器
+                            int heldItem = pl.TPlayer.HeldItem?.type ?? 0;
+                            if (!settings.生效武器.Contains(heldItem)) continue;
+
+                            // 遍历所有活跃的弹幕，找出属于该玩家的召唤物
+                            for (int i = 0; i < Main.maxProjectiles; i++)
+                            {
+                                var proj = Main.projectile[i];
+                                if (!proj.active || proj.owner != pl.Index) continue;
+                                // 关键判断：识别召唤物（minion为true表示是召唤物，sentry是哨兵）
+                                if (!proj.minion && !proj.sentry) continue;
+
+                                TryFireSummonProjectile(pl.Index, proj, settings);
+                            }
+                        }
+                    });
+                }
+                catch (TaskCanceledException) { break; }
+                catch (Exception ex)
+                {
+                    TShock.Log.ConsoleError($"召唤物检测循环异常: {ex.Message}");
+                }
+            }
+        }
+
+        private void TryFireSummonProjectile(int ownerIndex, Projectile proj, SummonSettings settings)
+        {
+            // 冷却检查
+            if (!_summonCooldowns.TryGetValue(ownerIndex, out var tracker))
+            {
+                tracker = new SummonCooldownTracker();
+                _summonCooldowns[ownerIndex] = tracker;
+            }
+
+            if (tracker.上次发射时间.TryGetValue(proj.whoAmI, out var lastFire) &&
+                (DateTime.UtcNow - lastFire).TotalMilliseconds < settings.发射间隔毫秒)
+                return;
+
+            // 寻找目标
+            int targetIndex = FindTargetForProjectile(proj);
+            if (targetIndex == -1) return;
+
+            var target = Main.npc[targetIndex];
+            // 计算弹幕方向
+            Vector2 direction = target.Center - proj.Center;
+            if (direction.Length() < 0.1f) direction = Vector2.UnitX;
+            direction.Normalize();
+            Vector2 velocity = direction * settings.射弹速度;
+
+            // 生成弹幕
+            int newProj = Projectile.NewProjectile(
+                new Terraria.DataStructures.EntitySource_WorldEvent(),
+                proj.Center.X, proj.Center.Y,
+                velocity.X, velocity.Y,
+                settings.射弹ID, settings.射弹伤害, 0f, ownerIndex);
+
+            if (newProj >= 0 && newProj < Main.maxProjectiles)
+            {
+                // 可选：让弹幕追踪目标
+                var newProjObj = Main.projectile[newProj];
+                newProjObj.ai[0] = targetIndex;
+                newProjObj.ai[1] = 1f;
+                newProjObj.netUpdate = true;
+                NetMessage.SendData(27, -1, -1, null, newProj, 0f, 0f, 0f, 0, 0, 0);
+            }
+
+            tracker.上次发射时间[proj.whoAmI] = DateTime.UtcNow;
+        }
+
+        private int FindTargetForProjectile(Projectile proj)
+        {
+            // 优先使用召唤物当前锁定的目标
+            int targetWho = -1;
+            for (int i = 0; i < proj.ai.Length; i += 2)
+            {
+                if (i + 1 < proj.ai.Length && proj.ai[i] >= 0 && proj.ai[i] < Main.maxNPCs)
+                {
+                    var npc = Main.npc[(int)proj.ai[i]];
+                    if (npc.active && !npc.friendly && !npc.immortal && !npc.dontTakeDamage)
+                    {
+                        targetWho = (int)proj.ai[i];
+                        break;
+                    }
+                }
+            }
+            if (targetWho >= 0) return targetWho;
+
+            // 否则，在召唤物附近寻找最近的敌对NPC
+            float maxRange = 800f;
+            int nearest = -1;
+            float nearestDist = maxRange;
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                var npc = Main.npc[i];
+                if (!npc.active || npc.friendly || npc.immortal || npc.dontTakeDamage) continue;
+                float dist = Vector2.Distance(proj.Center, npc.Center);
+                if (dist < nearestDist)
+                {
+                    nearestDist = dist;
+                    nearest = i;
+                }
+            }
+            return nearest;
+        }
+
+        #endregion
     }
 }

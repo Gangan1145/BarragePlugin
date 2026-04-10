@@ -240,4 +240,86 @@ namespace BarragePlugin
             lock (_lock) { return _effects.Find(e => e.物品ID == itemId); }
         }
     }
+
+    // 召唤物弹幕配置
+    public class SummonSettings
+    {
+        [JsonProperty("启用")] public bool 启用 { get; set; } = true;
+        [JsonProperty("生效武器")] public List<int> 生效武器 { get; set; } = new();
+        [JsonProperty("检测间隔毫秒")] public int 检测间隔毫秒 { get; set; } = 500;
+        [JsonProperty("发射间隔毫秒")] public int 发射间隔毫秒 { get; set; } = 1000;
+        [JsonProperty("射弹ID")] public int 射弹ID { get; set; } = 1;
+        [JsonProperty("射弹伤害")] public int 射弹伤害 { get; set; } = 20;
+        [JsonProperty("射弹速度")] public float 射弹速度 { get; set; } = 8f;
+    }
+
+    public class SummonConfig
+    {
+        private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "SummonConfig.json");
+        private SummonSettings _settings = new();
+        private readonly object _lock = new();
+        public SummonSettings Settings => _settings;
+
+        public void Load()
+        {
+            try
+            {
+                if (File.Exists(ConfigPath))
+                {
+                    string json = File.ReadAllText(ConfigPath);
+                    var loaded = JsonConvert.DeserializeObject<SummonSettings>(json);
+                    lock (_lock) { _settings = loaded ?? new(); }
+                }
+                else
+                {
+                    CreateDefault();
+                    string json = File.ReadAllText(ConfigPath);
+                    var loaded = JsonConvert.DeserializeObject<SummonSettings>(json);
+                    lock (_lock) { _settings = loaded ?? new(); }
+                }
+                Save();
+                TShock.Log.ConsoleInfo($"[弹幕插件] 已加载召唤物配置，生效武器: {_settings.生效武器.Count} 种");
+            }
+            catch (Exception ex)
+            {
+                TShock.Log.ConsoleError($"加载召唤物配置失败: {ex.Message}");
+                lock (_lock) { _settings = new(); }
+            }
+        }
+
+        public void Save()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(ConfigPath);
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                string json = JsonConvert.SerializeObject(_settings, Formatting.Indented);
+                File.WriteAllText(ConfigPath, json);
+            }
+            catch (Exception ex)
+            {
+                TShock.Log.ConsoleError($"保存召唤物配置失败: {ex.Message}");
+            }
+        }
+
+        private void CreateDefault()
+        {
+            string dir = Path.GetDirectoryName(ConfigPath);
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            var defaultSettings = new SummonSettings
+            {
+                生效武器 = new List<int> { 1122, 1155 }, // 克苏鲁之眼法杖、史莱姆法杖
+                检测间隔毫秒 = 500,
+                发射间隔毫秒 = 1000,
+                射弹ID = 1,
+                射弹伤害 = 20,
+                射弹速度 = 8f,
+                启用 = true
+            };
+            string json = JsonConvert.SerializeObject(defaultSettings, Formatting.Indented);
+            File.WriteAllText(ConfigPath, json);
+        }
+
+        public SummonSettings GetSettings() { lock (_lock) return _settings; }
+    }
 }
