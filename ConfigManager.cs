@@ -245,7 +245,7 @@ namespace BarragePlugin
     public class SummonSettings
     {
         [JsonProperty("启用")] public bool 启用 { get; set; } = true;
-        [JsonProperty("生效武器")] public List<int> 生效武器 { get; set; } = new();
+        [JsonProperty("生效召唤物ID")] public List<int> 生效召唤物ID { get; set; } = new();
         [JsonProperty("检测间隔毫秒")] public int 检测间隔毫秒 { get; set; } = 500;
         [JsonProperty("发射间隔毫秒")] public int 发射间隔毫秒 { get; set; } = 1000;
         [JsonProperty("射弹ID")] public int 射弹ID { get; set; } = 1;
@@ -278,7 +278,7 @@ namespace BarragePlugin
                     lock (_lock) { _settings = loaded ?? new(); }
                 }
                 Save();
-                TShock.Log.ConsoleInfo($"[弹幕插件] 已加载召唤物配置，生效武器: {_settings.生效武器.Count} 种");
+                TShock.Log.ConsoleInfo($"[弹幕插件] 已加载召唤物配置，生效召唤物: {_settings.生效召唤物ID.Count} 种");
             }
             catch (Exception ex)
             {
@@ -308,9 +308,21 @@ namespace BarragePlugin
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
             var defaultSettings = new SummonSettings
             {
-                生效武器 = new List<int> { 1122, 1155 }, // 克苏鲁之眼法杖、史莱姆法杖
-                检测间隔毫秒 = 500,
-                发射间隔毫秒 = 1000,
+                // 常见召唤物弹幕ID（可根据需要自行调整）
+                生效召唤物ID = new List<int>
+                {
+                    628,  // 星尘细胞
+                    625,  // 星尘龙
+                    533,  // 矮人
+                    433,  // 海盗
+                    317,  // 寒霜九头蛇
+                    366,  // 致命球
+                    388,  // 暴风雨
+                    407,  // 星尘守卫
+                    614,  // 沙漠虎
+                },
+                检测间隔毫秒 = 100,
+                发射间隔毫秒 = 500,
                 射弹ID = 1,
                 射弹伤害 = 20,
                 射弹速度 = 8f,
