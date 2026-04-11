@@ -17,7 +17,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关。";
-        public override Version Version => new(2026, 4, 11, 0);
+        public override Version Version => new(2026, 4, 11, 1);
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -443,9 +443,12 @@ namespace BarragePlugin
                         return;
 
                     if (!proj.active) continue;
-                    if (!settings.生效召唤物ID.Contains(proj.type)) continue;
 
-                    TryFireSummonProjectile(pl.Index, proj, settings);
+                    // 根据召唤物类型获取专属配置
+                    var entry = _summonConfig.GetEntryForProjectile(proj.type);
+                    if (entry == null) continue; // 未配置的召唤物跳过
+
+                    TryFireSummonProjectile(pl.Index, proj, entry, settings.检测间隔毫秒);
 
                     processedCount++;
                     if (processedCount >= MAX_PROCESS_PER_FRAME)
@@ -471,7 +474,7 @@ namespace BarragePlugin
             }
         }
 
-        private void TryFireSummonProjectile(int ownerIndex, Projectile proj, SummonSettings settings)
+        private void TryFireSummonProjectile(int ownerIndex, Projectile proj, SummonEntry entry, int globalDetectionMs)
         {
             if (!_summonCooldowns.TryGetValue(ownerIndex, out var tracker))
             {
@@ -480,7 +483,7 @@ namespace BarragePlugin
             }
 
             if (tracker.上次发射时间.TryGetValue(proj.whoAmI, out var lastFire) &&
-                (DateTime.UtcNow - lastFire).TotalMilliseconds < settings.发射间隔毫秒)
+                (DateTime.UtcNow - lastFire).TotalMilliseconds < entry.发射间隔毫秒)
                 return;
 
             int targetIndex = FindTargetForProjectileCached(proj);
@@ -490,13 +493,13 @@ namespace BarragePlugin
             Vector2 direction = target.Center - proj.Center;
             if (direction.Length() < 0.1f) direction = Vector2.UnitX;
             direction.Normalize();
-            Vector2 velocity = direction * settings.射弹速度;
+            Vector2 velocity = direction * entry.射弹速度;
 
             int newProj = Projectile.NewProjectile(
                 new Terraria.DataStructures.EntitySource_WorldEvent(),
                 proj.Center.X, proj.Center.Y,
                 velocity.X, velocity.Y,
-                settings.射弹ID, settings.射弹伤害, 0f, ownerIndex);
+                entry.射弹ID, entry.射弹伤害, 0f, ownerIndex);
 
             if (newProj >= 0 && newProj < Main.maxProjectiles)
             {

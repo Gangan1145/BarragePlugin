@@ -242,96 +242,100 @@ namespace BarragePlugin
     }
 
     // 召唤物弹幕配置
-    public class SummonSettings
+    public class SummonEntry
+{
+    [JsonProperty("召唤物ID")] public int 召唤物ID { get; set; }
+    [JsonProperty("发射间隔毫秒")] public int 发射间隔毫秒 { get; set; } = 1000;
+    [JsonProperty("射弹ID")] public int 射弹ID { get; set; } = 1;
+    [JsonProperty("射弹伤害")] public int 射弹伤害 { get; set; } = 20;
+    [JsonProperty("射弹速度")] public float 射弹速度 { get; set; } = 8f;
+}
+
+public class SummonSettings
+{
+    [JsonProperty("启用")] public bool 启用 { get; set; } = true;
+    [JsonProperty("检测间隔毫秒")] public int 检测间隔毫秒 { get; set; } = 100;
+    [JsonProperty("召唤物配置")] public List<SummonEntry> 召唤物配置 { get; set; } = new();
+}
+
+public class SummonConfig
+{
+    private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "SummonConfig.json");
+    private SummonSettings _settings = new();
+    private readonly object _lock = new();
+    public SummonSettings Settings => _settings;
+
+    public void Load()
     {
-        [JsonProperty("启用")] public bool 启用 { get; set; } = true;
-        [JsonProperty("生效召唤物ID")] public List<int> 生效召唤物ID { get; set; } = new();
-        [JsonProperty("检测间隔毫秒")] public int 检测间隔毫秒 { get; set; } = 500;
-        [JsonProperty("发射间隔毫秒")] public int 发射间隔毫秒 { get; set; } = 1000;
-        [JsonProperty("射弹ID")] public int 射弹ID { get; set; } = 1;
-        [JsonProperty("射弹伤害")] public int 射弹伤害 { get; set; } = 20;
-        [JsonProperty("射弹速度")] public float 射弹速度 { get; set; } = 8f;
+        try
+        {
+            if (File.Exists(ConfigPath))
+            {
+                string json = File.ReadAllText(ConfigPath);
+                var loaded = JsonConvert.DeserializeObject<SummonSettings>(json);
+                lock (_lock) { _settings = loaded ?? new(); }
+            }
+            else
+            {
+                CreateDefault();
+                string json = File.ReadAllText(ConfigPath);
+                var loaded = JsonConvert.DeserializeObject<SummonSettings>(json);
+                lock (_lock) { _settings = loaded ?? new(); }
+            }
+            Save();
+            TShock.Log.ConsoleInfo($"[弹幕插件] 已加载召唤物配置，配置条目: {_settings.召唤物配置.Count} 种");
+        }
+        catch (Exception ex)
+        {
+            TShock.Log.ConsoleError($"加载召唤物配置失败: {ex.Message}");
+            lock (_lock) { _settings = new(); }
+        }
     }
 
-    public class SummonConfig
+    public void Save()
     {
-        private static readonly string ConfigPath = Path.Combine("tshock", "BarragePlugin", "SummonConfig.json");
-        private SummonSettings _settings = new();
-        private readonly object _lock = new();
-        public SummonSettings Settings => _settings;
-
-        public void Load()
-        {
-            try
-            {
-                if (File.Exists(ConfigPath))
-                {
-                    string json = File.ReadAllText(ConfigPath);
-                    var loaded = JsonConvert.DeserializeObject<SummonSettings>(json);
-                    lock (_lock) { _settings = loaded ?? new(); }
-                }
-                else
-                {
-                    CreateDefault();
-                    string json = File.ReadAllText(ConfigPath);
-                    var loaded = JsonConvert.DeserializeObject<SummonSettings>(json);
-                    lock (_lock) { _settings = loaded ?? new(); }
-                }
-                Save();
-                TShock.Log.ConsoleInfo($"[弹幕插件] 已加载召唤物配置，生效召唤物: {_settings.生效召唤物ID.Count} 种");
-            }
-            catch (Exception ex)
-            {
-                TShock.Log.ConsoleError($"加载召唤物配置失败: {ex.Message}");
-                lock (_lock) { _settings = new(); }
-            }
-        }
-
-        public void Save()
-        {
-            try
-            {
-                string dir = Path.GetDirectoryName(ConfigPath);
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                string json = JsonConvert.SerializeObject(_settings, Formatting.Indented);
-                File.WriteAllText(ConfigPath, json);
-            }
-            catch (Exception ex)
-            {
-                TShock.Log.ConsoleError($"保存召唤物配置失败: {ex.Message}");
-            }
-        }
-
-        private void CreateDefault()
+        try
         {
             string dir = Path.GetDirectoryName(ConfigPath);
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            var defaultSettings = new SummonSettings
-            {
-                // 常见召唤物弹幕ID（可根据需要自行调整）
-                生效召唤物ID = new List<int>
-                {
-                    628,  // 星尘细胞
-                    625,  // 星尘龙
-                    533,  // 矮人
-                    433,  // 海盗
-                    317,  // 寒霜九头蛇
-                    366,  // 致命球
-                    388,  // 暴风雨
-                    407,  // 星尘守卫
-                    614,  // 沙漠虎
-                },
-                检测间隔毫秒 = 100,
-                发射间隔毫秒 = 500,
-                射弹ID = 1,
-                射弹伤害 = 20,
-                射弹速度 = 8f,
-                启用 = true
-            };
-            string json = JsonConvert.SerializeObject(defaultSettings, Formatting.Indented);
+            string json = JsonConvert.SerializeObject(_settings, Formatting.Indented);
             File.WriteAllText(ConfigPath, json);
         }
-
-        public SummonSettings GetSettings() { lock (_lock) return _settings; }
+        catch (Exception ex)
+        {
+            TShock.Log.ConsoleError($"保存召唤物配置失败: {ex.Message}");
+        }
     }
+
+    private void CreateDefault()
+    {
+        string dir = Path.GetDirectoryName(ConfigPath);
+        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        var defaultSettings = new SummonSettings
+        {
+            启用 = true,
+            检测间隔毫秒 = 100,
+            召唤物配置 = new List<SummonEntry>
+            {
+                new SummonEntry { 召唤物ID = 628, 发射间隔毫秒 = 500, 射弹ID = 297, 射弹伤害 = 40, 射弹速度 = 10f }, // 星尘细胞
+                new SummonEntry { 召唤物ID = 625, 发射间隔毫秒 = 300, 射弹ID = 1, 射弹伤害 = 30, 射弹速度 = 12f },    // 星尘龙
+                new SummonEntry { 召唤物ID = 533, 发射间隔毫秒 = 800, 射弹ID = 3, 射弹伤害 = 25, 射弹速度 = 8f },     // 矮人
+                new SummonEntry { 召唤物ID = 433, 发射间隔毫秒 = 600, 射弹ID = 19, 射弹伤害 = 20, 射弹速度 = 9f }     // 海盗
+            }
+        };
+        string json = JsonConvert.SerializeObject(defaultSettings, Formatting.Indented);
+        File.WriteAllText(ConfigPath, json);
+    }
+
+    public SummonSettings GetSettings() { lock (_lock) return _settings; }
+
+    // 辅助方法：根据召唤物ID查找配置项
+    public SummonEntry GetEntryForProjectile(int projectileType)
+    {
+        lock (_lock)
+        {
+            return _settings.召唤物配置?.FirstOrDefault(e => e.召唤物ID == projectileType);
+        }
+    }
+}
 }
