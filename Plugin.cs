@@ -17,7 +17,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关。";
-        public override Version Version => new(2026, 4, 11, 1);
+        public override Version Version => new(2026, 4, 11, 2);
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
@@ -35,6 +35,7 @@ namespace BarragePlugin
         private DateTime _lastCounterReset = DateTime.UtcNow;
         private const int MAX_PROJECTILES_PER_SECOND = 100;
         private Dictionary<int, int> _cachedTargets = new();
+        private readonly Dictionary<int, int> _sequentialIndex = new(); // 召唤物whoAmI -> 规律模式当前索引
 
         public Barrage(Main game) : base(game) { }
 
@@ -408,7 +409,7 @@ namespace BarragePlugin
             };
         }
 
-        #region 召唤物弹幕功能（优化版 - 事件驱动 + 缓存）
+        #region 召唤物弹幕功能（优化版 - 事件驱动 + 缓存 + 多弹幕模式）
 
         private void OnGameUpdate(EventArgs args)
         {
@@ -444,11 +445,10 @@ namespace BarragePlugin
 
                     if (!proj.active) continue;
 
-                    // 根据召唤物类型获取专属配置
                     var entry = _summonConfig.GetEntryForProjectile(proj.type);
-                    if (entry == null) continue; // 未配置的召唤物跳过
+                    if (entry == null) continue;
 
-                    TryFireSummonProjectile(pl.Index, proj, entry, settings.检测间隔毫秒);
+                    TryFireSummonProjectile(pl.Index, proj, entry);
 
                     processedCount++;
                     if (processedCount >= MAX_PROCESS_PER_FRAME)
@@ -459,6 +459,17 @@ namespace BarragePlugin
 
         private void RebuildMinionCache()
         {
+            // 清理已消失召唤物的状态记录
+            var activeIds = new HashSet<int>();
+            foreach (var list in _cachedMinions.Values)
+                foreach (var p in list)
+                    if (p.active)
+                        activeIds.Add(p.whoAmI);
+
+            foreach (var key in _sequentialIndex.Keys.ToList())
+                if (!activeIds.Contains(key))
+                    _sequentialIndex.Remove(key);
+
             _cachedMinions.Clear();
             for (int i = 0; i < Main.maxProjectiles; i++)
             {
@@ -474,8 +485,10 @@ namespace BarragePlugin
             }
         }
 
-        private void TryFireSummonProjectile(int ownerIndex, Projectile proj, SummonEntry entry, int globalDetectionMs)
+        private void TryFireSummonProjectile(int ownerIndex, Projectile proj, SummonEntry entry)
         {
+            if (entry.弹幕列表 == null || entry.弹幕列表.Count == 0) return;
+
             if (!_summonCooldowns.TryGetValue(ownerIndex, out var tracker))
             {
                 tracker = new SummonCooldownTracker();
@@ -489,17 +502,45 @@ namespace BarragePlugin
             int targetIndex = FindTargetForProjectileCached(proj);
             if (targetIndex == -1) return;
 
+            // 根据发射模式选择本次使用的弹幕配置
+            ProjectileEntry selectedEntry = null;
+            if (entry.发射模式 == FireMode.Sequential)
+            {
+                if (!_sequentialIndex.TryGetValue(proj.whoAmI, out int idx))
+                    idx = 0;
+                selectedEntry = entry.弹幕列表[idx];
+                _sequentialIndex[proj.whoAmI] = (idx + 1) % entry.弹幕列表.Count;
+            }
+            else // Random
+            {
+                double totalWeight = entry.弹幕列表.Sum(p => p.概率权重);
+                double roll = Random.Shared.NextDouble() * totalWeight;
+                double accum = 0;
+                foreach (var p in entry.弹幕列表)
+                {
+                    accum += p.概率权重;
+                    if (roll <= accum)
+                    {
+                        selectedEntry = p;
+                        break;
+                    }
+                }
+                selectedEntry ??= entry.弹幕列表.Last();
+            }
+
+            if (selectedEntry == null) return;
+
             var target = Main.npc[targetIndex];
             Vector2 direction = target.Center - proj.Center;
             if (direction.Length() < 0.1f) direction = Vector2.UnitX;
             direction.Normalize();
-            Vector2 velocity = direction * entry.射弹速度;
+            Vector2 velocity = direction * selectedEntry.速度;
 
             int newProj = Projectile.NewProjectile(
                 new Terraria.DataStructures.EntitySource_WorldEvent(),
                 proj.Center.X, proj.Center.Y,
                 velocity.X, velocity.Y,
-                entry.射弹ID, entry.射弹伤害, 0f, ownerIndex);
+                selectedEntry.弹幕ID, selectedEntry.伤害, 0f, ownerIndex);
 
             if (newProj >= 0 && newProj < Main.maxProjectiles)
             {

@@ -242,13 +242,29 @@ namespace BarragePlugin
     }
 
     // 召唤物弹幕配置
-    public class SummonEntry
+    // 召唤物弹幕发射模式
+public enum FireMode
+{
+    [JsonProperty("规律")] Sequential,  // 按顺序轮流发射
+    [JsonProperty("随机")] Random      // 按概率权重随机发射
+}
+
+// 单个弹幕配置项
+public class ProjectileEntry
+{
+    [JsonProperty("弹幕ID")] public int 弹幕ID { get; set; } = 1;
+    [JsonProperty("伤害")] public int 伤害 { get; set; } = 20;
+    [JsonProperty("速度")] public float 速度 { get; set; } = 8f;
+    [JsonProperty("概率权重")] public double 概率权重 { get; set; } = 1.0; // 用于随机模式
+}
+
+// 每种召唤物的配置
+public class SummonEntry
 {
     [JsonProperty("召唤物ID")] public int 召唤物ID { get; set; }
     [JsonProperty("发射间隔毫秒")] public int 发射间隔毫秒 { get; set; } = 1000;
-    [JsonProperty("射弹ID")] public int 射弹ID { get; set; } = 1;
-    [JsonProperty("射弹伤害")] public int 射弹伤害 { get; set; } = 20;
-    [JsonProperty("射弹速度")] public float 射弹速度 { get; set; } = 8f;
+    [JsonProperty("发射模式")] public FireMode 发射模式 { get; set; } = FireMode.Sequential;
+    [JsonProperty("弹幕列表")] public List<ProjectileEntry> 弹幕列表 { get; set; } = new();
 }
 
 public class SummonSettings
@@ -317,10 +333,28 @@ public class SummonConfig
             检测间隔毫秒 = 100,
             召唤物配置 = new List<SummonEntry>
             {
-                new SummonEntry { 召唤物ID = 628, 发射间隔毫秒 = 500, 射弹ID = 297, 射弹伤害 = 40, 射弹速度 = 10f }, // 星尘细胞
-                new SummonEntry { 召唤物ID = 625, 发射间隔毫秒 = 300, 射弹ID = 1, 射弹伤害 = 30, 射弹速度 = 12f },    // 星尘龙
-                new SummonEntry { 召唤物ID = 533, 发射间隔毫秒 = 800, 射弹ID = 3, 射弹伤害 = 25, 射弹速度 = 8f },     // 矮人
-                new SummonEntry { 召唤物ID = 433, 发射间隔毫秒 = 600, 射弹ID = 19, 射弹伤害 = 20, 射弹速度 = 9f }     // 海盗
+                new SummonEntry
+                {
+                    召唤物ID = 628,
+                    发射间隔毫秒 = 500,
+                    发射模式 = FireMode.Sequential,
+                    弹幕列表 = new List<ProjectileEntry>
+                    {
+                        new ProjectileEntry { 弹幕ID = 297, 伤害 = 40, 速度 = 10f, 概率权重 = 1.0 },
+                        new ProjectileEntry { 弹幕ID = 1, 伤害 = 20, 速度 = 12f, 概率权重 = 1.0 }
+                    }
+                },
+                new SummonEntry
+                {
+                    召唤物ID = 625,
+                    发射间隔毫秒 = 300,
+                    发射模式 = FireMode.Random,
+                    弹幕列表 = new List<ProjectileEntry>
+                    {
+                        new ProjectileEntry { 弹幕ID = 3, 伤害 = 30, 速度 = 12f, 概率权重 = 0.7 },
+                        new ProjectileEntry { 弹幕ID = 19, 伤害 = 25, 速度 = 9f, 概率权重 = 0.3 }
+                    }
+                }
             }
         };
         string json = JsonConvert.SerializeObject(defaultSettings, Formatting.Indented);
@@ -329,7 +363,6 @@ public class SummonConfig
 
     public SummonSettings GetSettings() { lock (_lock) return _settings; }
 
-    // 辅助方法：根据召唤物ID查找配置项
     public SummonEntry GetEntryForProjectile(int projectileType)
     {
         lock (_lock)
