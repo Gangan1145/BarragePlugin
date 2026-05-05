@@ -17,7 +17,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "指令：/bp（玩家中心）/bn（NPC中心），支持速度XY、数量、范围、XY偏移、伤害、范围伤害、延时、Buff、召唤怪物、子弹幕（独立属性）、治疗；预设支持差度位/差度/差位分裂，子弹幕/分裂弹可独立开关。";
-        public override Version Version => new(2026, 4, 11, 2);
+        public override Version Version => new(2026, 5, 5, 1);
 
         private PresetConfig _presetConfig = new();
         private TextFontConfig _fontConfig = new();
