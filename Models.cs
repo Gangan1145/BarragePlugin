@@ -122,5 +122,20 @@ namespace BarragePlugin
     public class SummonCooldownTracker
     {
         public Dictionary<int, DateTime> 上次发射时间 { get; } = new();
+        
+        /// <summary>
+        /// 移除所有匹配条件的冷却条目
+        /// </summary>
+        public void RemoveAll(Predicate<int> match)
+        {
+            var keysToRemove = new List<int>();
+            foreach (var key in 上次发射时间.Keys)
+            {
+                if (match(key))
+                    keysToRemove.Add(key);
+            }
+            foreach (var key in keysToRemove)
+                上次发射时间.Remove(key);
+        }
     }
 }

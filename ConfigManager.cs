@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Newtonsoft.Json;
 using TShockAPI;
 
@@ -33,9 +34,18 @@ namespace BarragePlugin
             try
             {
                 if (File.Exists(Path_))
-                    lock (_lock) { _data = JsonConvert.DeserializeObject<Dictionary<string, Preset>>(File.ReadAllText(Path_)) ?? new(); }
+                {
+                    string raw = File.ReadAllText(Path_, Encoding.UTF8);
+                    lock (_lock)
+                    {
+                        _data = JsonConvert.DeserializeObject<Dictionary<string, Preset>>(raw) ?? new();
+                    }
+                }
                 else
+                {
                     CreateDefault();
+                    return;
+                }
                 Save();
                 TShock.Log.ConsoleInfo($"[弹幕插件] 已加载 {_data.Count} 个预设");
             }
@@ -47,7 +57,7 @@ namespace BarragePlugin
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path_)!);
-                File.WriteAllText(Path_, JsonConvert.SerializeObject(_data, Formatting.Indented));
+                File.WriteAllText(Path_, JsonConvert.SerializeObject(_data, Formatting.Indented), Encoding.UTF8);
             }
             catch (Exception ex) { TShock.Log.ConsoleError($"保存预设失败: {ex.Message}"); }
         }
@@ -62,7 +72,7 @@ namespace BarragePlugin
     ""分裂弹"": { ""是否触发"": true, ""分裂次数"": 2, ""分裂间隔(ms)"": 500, ""分裂速度X"": 0.0, ""分裂速度Y"": 0.0, ""启用差度位"": true, ""差度位始角"": 0.0, ""差度位射数"": 8, ""差度位射角"": 45.0, ""差度位半径"": 50.0, ""启用差度"": false, ""差度射数"": 0, ""差度射角"": 0.0, ""启用差位"": false, ""差位射数"": 0, ""差位偏移X"": 0.0, ""差位偏移Y"": 0.0 },
     ""延时(ms)"": 0, ""加血量"": 0, ""伤害半径"": 0.0, ""范围伤害"": 0, ""Buff ID"": 0, ""Buff时长(秒)"": 0, ""召唤怪物ID"": 0, ""召唤总数"": 0, ""立即消失"": false, ""发射原始"": true, ""自动瞄准"": false
   }
-}");
+}", Encoding.UTF8);
             Load();
         }
 
@@ -80,11 +90,14 @@ namespace BarragePlugin
             try
             {
                 if (File.Exists(Path_))
-                    lock (_lock) { _data = JsonConvert.DeserializeObject<List<WeaponEffect>>(File.ReadAllText(Path_)) ?? new(); }
+                {
+                    string raw = File.ReadAllText(Path_, Encoding.UTF8);
+                    lock (_lock) { _data = JsonConvert.DeserializeObject<List<WeaponEffect>>(raw) ?? new(); }
+                }
                 else
                 {
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path_)!);
-                    File.WriteAllText(Path_, @"[ { ""物品ID"": 1, ""预设名"": ""示例预设"", ""触发概率"": 0.5, ""偏移X"": 0.0, ""偏移Y"": 0.0, ""自动瞄准"": false, ""需要敌怪"": false, ""索敌范围"": 600.0 } ]");
+                    File.WriteAllText(Path_, @"[ { ""物品ID"": 1, ""预设名"": ""示例预设"", ""触发概率"": 0.5, ""偏移X"": 0.0, ""偏移Y"": 0.0, ""自动瞄准"": false, ""需要敌怪"": false, ""索敌范围"": 600.0 } ]", Encoding.UTF8);
                     Load();
                 }
                 TShock.Log.ConsoleInfo($"[弹幕插件] 已加载 {_data.Count} 条武器效果");
@@ -108,7 +121,10 @@ namespace BarragePlugin
             try
             {
                 if (File.Exists(Path_))
-                    lock (_lock) { _data = JsonConvert.DeserializeObject<SummonSettings>(File.ReadAllText(Path_)) ?? new(); }
+                {
+                    string raw = File.ReadAllText(Path_, Encoding.UTF8);
+                    lock (_lock) { _data = JsonConvert.DeserializeObject<SummonSettings>(raw) ?? new(); }
+                }
                 else
                 {
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path_)!);
@@ -122,7 +138,7 @@ namespace BarragePlugin
       ]
     }
   ]
-}");
+}", Encoding.UTF8);
                     Load();
                 }
                 Save();
@@ -136,7 +152,7 @@ namespace BarragePlugin
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path_)!);
-                File.WriteAllText(Path_, JsonConvert.SerializeObject(_data, Formatting.Indented));
+                File.WriteAllText(Path_, JsonConvert.SerializeObject(_data, Formatting.Indented), Encoding.UTF8);
             }
             catch (Exception ex) { TShock.Log.ConsoleError($"保存召唤物配置失败: {ex.Message}"); }
         }

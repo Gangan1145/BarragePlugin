@@ -17,8 +17,7 @@ namespace BarragePlugin
         public void SetTracker(ProjectileTracker? t) => _tracker = t;
 
         /// <summary>
-        /// 寻找最近的非友善 NPC。
-        /// 优先找"光标锁定"的目标（仿 playersuodi），没有则找最近。
+        /// 寻找最近的非友善 NPC，忽略不可伤害和无敌目标（用于自动瞄准）
         /// </summary>
         public static int FindBestTarget(Vector2 pos, TSPlayer? player = null, float range = 1000f)
         {
@@ -27,18 +26,13 @@ namespace BarragePlugin
             for (int i = 0; i < Main.maxNPCs; i++)
             {
                 var n = Main.npc[i];
-                if (n == null || !n.active || n.friendly || n.dontTakeDamage) continue;
+                if (n == null || !n.active || n.friendly || n.dontTakeDamage || n.immortal || n.life <= 0) continue;
                 float dist = Vector2.Distance(pos, n.Center);
                 if (dist < d) { d = dist; nearest = i; }
             }
             return nearest;
         }
 
-        /// <summary>
-        /// 计算拦截预判方向。
-        /// 仿 Nightshooter：弹速极快时预判少，弹速慢时预判多。
-        /// 使用欠预判系数 0.85 避免飞过头（因为弹幕没有 AI 纠偏）。
-        /// </summary>
         private static Vector2 CalculateInterceptDirection(Vector2 pos, float speed, NPC npc)
         {
             Vector2 toTarget = npc.Center - pos;
@@ -47,7 +41,6 @@ namespace BarragePlugin
             if (dist < 1f || speed < 0.5f)
                 return toTarget.Length() > 1f ? Vector2.Normalize(toTarget) : Vector2.UnitX;
 
-            // 预判帧数 = 距离 / 弹速 × 0.85（欠预判，避免飞过头）
             float predictFrames = dist / speed * 0.85f;
             predictFrames = Math.Clamp(predictFrames, 1.5f, 25f);
 
@@ -55,7 +48,6 @@ namespace BarragePlugin
             return predicted.Length() > 1f ? Vector2.Normalize(predicted) : Vector2.Normalize(toTarget);
         }
 
-        /// <summary>核心弹幕创建方法</summary>
         private int SpawnProjectile(float x, float y, float vx, float vy, int type, int damage, int owner,
             int durationFrames = 0, bool aimAtEnemy = false)
         {
@@ -99,9 +91,6 @@ namespace BarragePlugin
             return proj;
         }
 
-        // ═══════ 公开入口 ═══════
-
-        /// <summary>按预设释放弹幕（武器效果用）</summary>
         public void FirePreset(Vector2 center, int owner, Preset preset, bool aimAtEnemy, TSPlayer? player = null)
         {
             Main.QueueMainThreadAction(() =>
@@ -116,7 +105,6 @@ namespace BarragePlugin
                 _ = SplitAsync(GetPositions(center, preset), owner, preset, 0, aimAtEnemy, player);
         }
 
-        /// <summary>召唤物发射单颗弹幕（已瞄准方向）</summary>
         public int FireSummonProjectile(Vector2 from, NPC targetNpc, int owner,
             int type, int damage, float speed, int durationFrames, bool aimAtEnemy)
         {
@@ -135,8 +123,7 @@ namespace BarragePlugin
                 type, damage, owner, durationFrames, false);
         }
 
-        // ═══════ 内部实现 ═══════
-
+        // ── 内部辅助 ──
         private async Task SplitAsync(List<Vector2> parents, int owner, Preset preset, int level, bool aim, TSPlayer? player = null)
         {
             if (level >= preset.分裂.分裂次数 || parents.Count == 0) return;
@@ -254,7 +241,8 @@ namespace BarragePlugin
                     if (preset.子弹幕.散布角度 > 0)
                     {
                         float ba = (float)Math.Atan2(childVel.Y, childVel.X);
-                        float spd = childVel.Length(); if (spd < 0.001f) spd = 1f;
+                        float spd = childVel.Length();
+                        if (spd < 0.001f) spd = 1f;
                         float half = preset.子弹幕.散布角度 * 0.5f * (float)Math.PI / 180f;
                         float t = preset.子弹幕.数量 > 1 ? (float)c / (preset.子弹幕.数量 - 1) : 0.5f;
                         vel = new Vector2((float)Math.Cos(ba - half + 2 * half * t) * spd,
@@ -289,15 +277,22 @@ namespace BarragePlugin
 
         private void ApplyArea(Vector2 pos, Preset p, int spawnId = 0, int spawnCnt = 0)
         {
+            // 范围伤害
             if (p.范围伤害 > 0 && p.伤害半径 > 0)
             {
                 foreach (var pl in TShock.Players)
                     if (pl?.Active == true && Vector2.Distance(pl.TPlayer.Center, pos) <= p.伤害半径)
                         pl.DamagePlayer(p.范围伤害);
                 for (int j = 0; j < Main.maxNPCs; j++)
-                    if (Main.npc[j].active && !Main.npc[j].friendly && Vector2.Distance(Main.npc[j].Center, pos) <= p.伤害半径)
-                        Main.npc[j].StrikeNPC(p.范围伤害, 0f, 0);
+                {
+                    var npc = Main.npc[j];
+                    if (npc.active && !npc.friendly && !npc.immortal && !npc.dontTakeDamage && npc.life > 0
+                        && Vector2.Distance(npc.Center, pos) <= p.伤害半径)
+                        npc.StrikeNPC(p.范围伤害, 0f, 0);
+                }
             }
+
+            // Buff
             if (p.BuffID > 0 && p.Buff时长 > 0 && p.伤害半径 > 0)
             {
                 int ticks = p.Buff时长 * 60;
@@ -305,9 +300,15 @@ namespace BarragePlugin
                     if (pl?.Active == true && Vector2.Distance(pl.TPlayer.Center, pos) <= p.伤害半径)
                         pl.SetBuff(p.BuffID, ticks);
                 for (int j = 0; j < Main.maxNPCs; j++)
-                    if (Main.npc[j].active && !Main.npc[j].friendly && Vector2.Distance(Main.npc[j].Center, pos) <= p.伤害半径)
-                        Main.npc[j].AddBuff(p.BuffID, ticks);
+                {
+                    var npc = Main.npc[j];
+                    if (npc.active && !npc.friendly && !npc.immortal && !npc.dontTakeDamage
+                        && Vector2.Distance(npc.Center, pos) <= p.伤害半径)
+                        npc.AddBuff(p.BuffID, ticks);
+                }
             }
+
+            // 召唤怪物
             int sid = spawnId > 0 ? spawnId : p.召唤怪物ID;
             int sc = spawnCnt > 0 ? spawnCnt : p.召唤总数;
             if (sid > 0 && sc > 0)
