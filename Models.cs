@@ -27,6 +27,9 @@ namespace BarragePlugin
         [JsonProperty("伤害")] public int 伤害 { get; set; }
         [JsonProperty("散布角度")] public float 散布角度 { get; set; }
         [JsonProperty("持续时间(帧)")] public int 持续时间帧 { get; set; }
+        /// <summary>子弹幕发射时是否自动瞄准最近敌人（独立于全局自动瞄准）</summary>
+        [JsonProperty("自动瞄准")] public bool 自动瞄准 { get; set; }
+        [JsonProperty("仅命中敌怪触发")] public bool 仅命中敌怪触发 { get; set; } = true;
     }
 
     public class SplitProjectile
@@ -48,6 +51,9 @@ namespace BarragePlugin
         [JsonProperty("差位射数")] public int 差位射数 { get; set; }
         [JsonProperty("差位偏移X")] public float 差位偏移X { get; set; }
         [JsonProperty("差位偏移Y")] public float 差位偏移Y { get; set; }
+        [JsonProperty("分裂弹幕ID")] public int 分裂弹幕ID { get; set; } = 0;
+        /// <summary>分裂弹是否自动瞄准最近敌人（独立于全局自动瞄准）</summary>
+        [JsonProperty("自动瞄准")] public bool 自动瞄准 { get; set; }
     }
 
     public class Preset
@@ -65,7 +71,6 @@ namespace BarragePlugin
         [JsonProperty("召唤总数")] public int 召唤总数 { get; set; }
         [JsonProperty("立即消失")] public bool 立即消失 { get; set; }
         [JsonProperty("发射原始")] public bool 发射原始 { get; set; } = true;
-        /// <summary>发射时自动瞄准最近敌人（带预判）</summary>
         [JsonProperty("自动瞄准")] public bool 自动瞄准 { get; set; }
     }
 
@@ -78,12 +83,9 @@ namespace BarragePlugin
         [JsonProperty("偏移X")] public float 偏移X { get; set; }
         [JsonProperty("偏移Y")] public float 偏移Y { get; set; }
         [JsonProperty("自动瞄准")] public bool 自动瞄准 { get; set; }
-
-        // ★ 新增 ★
-        /// <summary>仅在附近有敌怪时才发射弹幕（默认 false，无差别发射）</summary>
         [JsonProperty("需要敌怪")] public bool 需要敌怪 { get; set; } = false;
-        /// <summary>索敌范围（像素），用于判断"附近是否有敌怪"</summary>
         [JsonProperty("索敌范围")] public float 索敌范围 { get; set; } = 600f;
+        [JsonProperty("武器弹幕作原始")] public bool 武器弹幕作原始 { get; set; } = false;
     }
 
     // ── 召唤物 ──
@@ -108,7 +110,6 @@ namespace BarragePlugin
         [JsonProperty("发射间隔毫秒")] public int 发射间隔毫秒 { get; set; } = 1000;
         [JsonProperty("发射模式")] public FireMode 发射模式 { get; set; } = FireMode.Sequential;
         [JsonProperty("弹幕列表")] public List<ProjectileEntry> 弹幕列表 { get; set; } = new();
-        /// <summary>发射时自动瞄准最近敌人</summary>
         [JsonProperty("自动瞄准")] public bool 自动瞄准 { get; set; }
     }
 
@@ -118,14 +119,9 @@ namespace BarragePlugin
         [JsonProperty("召唤物配置")] public List<SummonEntry> 召唤物配置 { get; set; } = new();
     }
 
-    // ── 统计 ──
     public class SummonCooldownTracker
     {
         public Dictionary<int, DateTime> 上次发射时间 { get; } = new();
-        
-        /// <summary>
-        /// 移除所有匹配条件的冷却条目
-        /// </summary>
         public void RemoveAll(Predicate<int> match)
         {
             var keysToRemove = new List<int>();

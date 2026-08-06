@@ -13,12 +13,24 @@ namespace BarragePlugin
         private ProjectileTracker? _tracker;
         private static int _diagCounter;
 
+        // 追踪原始弹幕，等待其命中后生成子弹幕
+        private readonly Dictionary<int, TrackedProjectile> _trackedProjectiles = new();
+
+        // 记录所有由本插件生成的弹幕，防止递归触发武器事件
+        private readonly HashSet<int> _pluginProjectiles = new();
+
+        private struct TrackedProjectile
+        {
+            public int Owner;
+            public Preset Preset;
+            public bool AimAtEnemy;
+        }
+
         public BarrageGenerator(ProjectileTracker? tracker = null) => _tracker = tracker;
         public void SetTracker(ProjectileTracker? t) => _tracker = t;
 
-        /// <summary>
-        /// 寻找最近的非友善 NPC，忽略不可伤害和无敌目标（用于自动瞄准）
-        /// </summary>
+        public bool IsPluginProjectile(int index) => _pluginProjectiles.Contains(index);
+
         public static int FindBestTarget(Vector2 pos, TSPlayer? player = null, float range = 1000f)
         {
             int nearest = -1;
@@ -33,17 +45,26 @@ namespace BarragePlugin
             return nearest;
         }
 
+        private static bool IsEnemyNearby(Vector2 pos, float radius = 60f)
+        {
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                var n = Main.npc[i];
+                if (n.active && !n.friendly && !n.dontTakeDamage && !n.immortal && n.life > 0
+                    && Vector2.Distance(n.Center, pos) <= radius)
+                    return true;
+            }
+            return false;
+        }
+
         private static Vector2 CalculateInterceptDirection(Vector2 pos, float speed, NPC npc)
         {
             Vector2 toTarget = npc.Center - pos;
             float dist = toTarget.Length();
-
             if (dist < 1f || speed < 0.5f)
                 return toTarget.Length() > 1f ? Vector2.Normalize(toTarget) : Vector2.UnitX;
-
             float predictFrames = dist / speed * 0.85f;
             predictFrames = Math.Clamp(predictFrames, 1.5f, 25f);
-
             Vector2 predicted = toTarget + npc.velocity * predictFrames;
             return predicted.Length() > 1f ? Vector2.Normalize(predicted) : Vector2.Normalize(toTarget);
         }
@@ -52,7 +73,6 @@ namespace BarragePlugin
             int durationFrames = 0, bool aimAtEnemy = false)
         {
             _tracker?.Record(owner, type, damage);
-
             Vector2 pos = new(x, y);
             Vector2 vel = new(vx, vy);
             float speed = vel.Length();
@@ -66,24 +86,20 @@ namespace BarragePlugin
                     float effectiveSpeed = speed > 0.5f ? speed : 8f;
                     Vector2 dir = CalculateInterceptDirection(pos, effectiveSpeed, npc);
                     vel = dir * effectiveSpeed;
-
                     if (++_diagCounter % 60 == 0)
                         TShock.Log.ConsoleInfo(
                             $"[弹幕·瞄准] 目标=#{tgt}({npc.TypeName}) "
                             + $"距离={Vector2.Distance(pos, npc.Center):F0} "
                             + $"弹速={effectiveSpeed:F1} "
-                            + $"NPC速度=({npc.velocity.X:F1},{npc.velocity.Y:F1}) "
-                            + $"发射方向=({dir.X:F2},{dir.Y:F2})");
+                            + $"方向=({dir.X:F2},{dir.Y:F2})");
                 }
-                else if (speed < 0.5f)
-                {
-                    vel = Vector2.UnitX * 8f;
-                }
+                else if (speed < 0.5f) { vel = Vector2.UnitX * 8f; }
             }
 
             int proj = Projectile.NewProjectile(null, pos.X, pos.Y, vel.X, vel.Y, type, damage, 0f, owner);
             if (proj >= 0 && proj < Main.maxProjectiles)
             {
+                _pluginProjectiles.Add(proj);
                 if (durationFrames > 0) Main.projectile[proj].timeLeft = durationFrames;
                 Main.projectile[proj].netUpdate = true;
                 NetMessage.SendData(27, -1, -1, null, proj);
@@ -91,18 +107,39 @@ namespace BarragePlugin
             return proj;
         }
 
+        // ── 公开接口 ──
         public void FirePreset(Vector2 center, int owner, Preset preset, bool aimAtEnemy, TSPlayer? player = null)
         {
             Main.QueueMainThreadAction(() =>
             {
                 if (preset.发射原始) GenerateOriginal(center, owner, preset, aimAtEnemy, player);
-                if (preset.子弹幕.是否触发 && preset.子弹幕.数量 > 0) GenerateChild(center, owner, preset, aimAtEnemy, player);
             });
 
+            // 分裂弹（由原始弹幕直接触发的模式保留）
             bool split = preset.分裂.是否触发 && preset.分裂.分裂次数 > 0
                 && (preset.分裂.启用差度位 || preset.分裂.启用差度 || preset.分裂.启用差位);
             if (split)
                 _ = SplitAsync(GetPositions(center, preset), owner, preset, 0, aimAtEnemy, player);
+        }
+
+        public void TrackWeaponProjectile(int projIndex, int owner, Preset preset, bool aimAtEnemy)
+        {
+            if (projIndex < 0 || projIndex >= Main.maxProjectiles) return;
+            if (!preset.子弹幕.是否触发 || preset.子弹幕.数量 <= 0) return;
+            _trackedProjectiles[projIndex] = new TrackedProjectile
+            {
+                Owner = owner,
+                Preset = preset,
+                AimAtEnemy = aimAtEnemy
+            };
+        }
+
+        public void TriggerSplit(Vector2 pos, int owner, Preset preset, bool aimAtEnemy, TSPlayer? player = null)
+        {
+            bool split = preset.分裂.是否触发 && preset.分裂.分裂次数 > 0
+                && (preset.分裂.启用差度位 || preset.分裂.启用差度 || preset.分裂.启用差位);
+            if (split)
+                _ = SplitAsync(new List<Vector2> { pos }, owner, preset, 0, aimAtEnemy, player);
         }
 
         public int FireSummonProjectile(Vector2 from, NPC targetNpc, int owner,
@@ -123,15 +160,115 @@ namespace BarragePlugin
                 type, damage, owner, durationFrames, false);
         }
 
-        // ── 内部辅助 ──
+        // ── 核心更新（子弹幕命中触发）──
+        public void UpdateTrackedProjectiles()
+        {
+            var deadPluginProjs = new List<int>();
+            foreach (var idx in _pluginProjectiles)
+            {
+                if (idx < 0 || idx >= Main.maxProjectiles || !Main.projectile[idx].active)
+                    deadPluginProjs.Add(idx);
+            }
+            foreach (var idx in deadPluginProjs)
+                _pluginProjectiles.Remove(idx);
+
+            if (_trackedProjectiles.Count == 0) return;
+
+            var toProcess = new List<int>();
+            var toRemove = new List<int>();
+
+            foreach (var kv in _trackedProjectiles)
+            {
+                int idx = kv.Key;
+                if (idx < 0 || idx >= Main.maxProjectiles)
+                {
+                    toRemove.Add(idx);
+                    continue;
+                }
+                if (!Main.projectile[idx].active)
+                    toProcess.Add(idx);
+            }
+
+            foreach (var idx in toProcess)
+            {
+                if (!_trackedProjectiles.TryGetValue(idx, out var data)) continue;
+                var hitPos = Main.projectile[idx].Center;
+
+                bool shouldFire;
+                if (data.Preset.子弹幕.仅命中敌怪触发)
+                    shouldFire = IsEnemyNearby(hitPos, 60f);
+                else
+                    shouldFire = true;
+
+                if (shouldFire)
+                    SpawnChildrenAt(hitPos, data.Owner, data.Preset, data.AimAtEnemy);
+
+                toRemove.Add(idx);
+            }
+
+            foreach (var idx in toRemove)
+                _trackedProjectiles.Remove(idx);
+        }
+
+        // ── 内部实现 ──
+        private void SpawnChildrenAt(Vector2 center, int owner, Preset preset, bool aimAtEnemy)
+        {
+            if (!preset.子弹幕.是否触发 || preset.子弹幕.数量 <= 0) return;
+
+            var childVel = new Vector2(preset.子弹幕.速度X, preset.子弹幕.速度Y);
+            if (childVel.Length() < 0.001f)
+                childVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
+            int cdmg = preset.子弹幕.伤害 > 0 ? preset.子弹幕.伤害 : preset.原始.伤害;
+            int cid = preset.子弹幕.子弹幕ID > 0 ? preset.子弹幕.子弹幕ID : preset.原始.弹幕ID;
+
+            // 子弹幕自动瞄准：需要全局瞄准 + 子弹幕自身开关
+            bool useChildAim = aimAtEnemy && preset.子弹幕.自动瞄准;
+            if (useChildAim)
+            {
+                int tgt = FindBestTarget(center);
+                if (tgt >= 0)
+                {
+                    var npc = Main.npc[tgt];
+                    float spd = childVel.Length();
+                    if (spd < 0.5f) spd = 8f;
+                    childVel = CalculateInterceptDirection(center, spd, npc) * spd;
+                }
+            }
+
+            for (int c = 0; c < preset.子弹幕.数量; c++)
+            {
+                Vector2 vel;
+                if (preset.子弹幕.散布角度 > 0)
+                {
+                    float ba = (float)Math.Atan2(childVel.Y, childVel.X);
+                    float spd = childVel.Length();
+                    if (spd < 0.001f) spd = 1f;
+                    float half = preset.子弹幕.散布角度 * 0.5f * (float)Math.PI / 180f;
+                    float t = preset.子弹幕.数量 > 1 ? (float)c / (preset.子弹幕.数量 - 1) : 0.5f;
+                    vel = new Vector2((float)Math.Cos(ba - half + 2 * half * t) * spd,
+                                      (float)Math.Sin(ba - half + 2 * half * t) * spd);
+                }
+                else vel = childVel;
+
+                int p = SpawnProjectile(center.X, center.Y, vel.X, vel.Y,
+                    cid, cdmg, owner, preset.子弹幕.持续时间帧, false);
+                if (p >= 0 && p < Main.maxProjectiles)
+                {
+                    ApplyArea(center, preset);
+                    if (preset.立即消失) { Main.projectile[p].active = false; NetMessage.SendData(28, -1, -1, null, p); }
+                }
+            }
+        }
+
         private async Task SplitAsync(List<Vector2> parents, int owner, Preset preset, int level, bool aim, TSPlayer? player = null)
         {
             if (level >= preset.分裂.分裂次数 || parents.Count == 0) return;
             var capParents = parents.ToList();
             var capPreset = preset;
             int capOwner = owner;
-            bool capAim = aim;
-            var capPlayer = player;
+
+            // 分裂弹自动瞄准开关（独立，不依赖全局 aim，避免因全局瞄准而强制追踪）
+            bool splitAim = capPreset.分裂.自动瞄准;
 
             var tcs = new TaskCompletionSource<List<Vector2>>();
             Main.QueueMainThreadAction(() =>
@@ -140,11 +277,14 @@ namespace BarragePlugin
                 {
                     var next = new List<Vector2>();
                     int dur = capPreset.原始.持续时间帧;
+                    int splitProjID = capPreset.分裂.分裂弹幕ID > 0 ? capPreset.分裂.分裂弹幕ID : capPreset.原始.弹幕ID;
 
                     void HandleSplit(Vector2 spawn, float svx, float svy)
                     {
+                        // 直接传入分裂弹的自动瞄准开关，SpawnProjectile 内部会完成追踪
                         int p = SpawnProjectile(spawn.X, spawn.Y, svx, svy,
-                            capPreset.原始.弹幕ID, capPreset.原始.伤害, capOwner, dur, capAim);
+                            splitProjID, capPreset.原始.伤害, capOwner, dur, splitAim);
+
                         if (p >= 0 && p < Main.maxProjectiles)
                         {
                             ApplyArea(spawn, capPreset);
@@ -153,6 +293,7 @@ namespace BarragePlugin
                         }
                     }
 
+                    // 差度位 / 差度 / 差位逻辑保持不变
                     if (capPreset.分裂.启用差度位 && capPreset.分裂.差度位射数 > 0 && capPreset.分裂.差度位半径 > 0)
                         foreach (var pos in capParents)
                             for (int i = 0; i < capPreset.分裂.差度位射数; i++)
@@ -208,6 +349,8 @@ namespace BarragePlugin
                     if (pl?.Active == true && Vector2.Distance(pl.TPlayer.Center, hc) <= preset.伤害半径)
                         pl.Heal(preset.加血量);
 
+            bool needTrackChildren = preset.子弹幕.是否触发 && preset.子弹幕.数量 > 0;
+
             for (int i = 0; i < preset.原始.数量; i++)
             {
                 if (i >= positions.Count) break;
@@ -215,47 +358,28 @@ namespace BarragePlugin
                 var pos = positions[i];
                 int p = SpawnProjectile(pos.X, pos.Y, preset.原始.速度X, preset.原始.速度Y,
                     preset.原始.弹幕ID, preset.原始.伤害, owner, preset.原始.持续时间帧, aim);
+
                 if (p >= 0 && p < Main.maxProjectiles)
                 {
                     ApplyArea(pos, preset, preset.召唤怪物ID, sc);
-                    if (preset.立即消失) { Main.projectile[p].active = false; NetMessage.SendData(28, -1, -1, null, p); }
-                }
-            }
-        }
-
-        private void GenerateChild(Vector2 center, int owner, Preset preset, bool aim, TSPlayer? player = null)
-        {
-            var positions = GetPositions(center, preset);
-            var baseVel = new Vector2(preset.原始.速度X, preset.原始.速度Y);
-            for (int i = 0; i < preset.原始.数量; i++)
-            {
-                if (i >= positions.Count) break;
-                var childVel = (preset.子弹幕.速度X != 0 || preset.子弹幕.速度Y != 0)
-                    ? new Vector2(preset.子弹幕.速度X, preset.子弹幕.速度Y) : baseVel;
-                int cdmg = preset.子弹幕.伤害 > 0 ? preset.子弹幕.伤害 : preset.原始.伤害;
-                int cid = preset.子弹幕.子弹幕ID > 0 ? preset.子弹幕.子弹幕ID : preset.原始.弹幕ID;
-
-                for (int c = 0; c < preset.子弹幕.数量; c++)
-                {
-                    Vector2 vel;
-                    if (preset.子弹幕.散布角度 > 0)
+                    if (preset.立即消失)
                     {
-                        float ba = (float)Math.Atan2(childVel.Y, childVel.X);
-                        float spd = childVel.Length();
-                        if (spd < 0.001f) spd = 1f;
-                        float half = preset.子弹幕.散布角度 * 0.5f * (float)Math.PI / 180f;
-                        float t = preset.子弹幕.数量 > 1 ? (float)c / (preset.子弹幕.数量 - 1) : 0.5f;
-                        vel = new Vector2((float)Math.Cos(ba - half + 2 * half * t) * spd,
-                                          (float)Math.Sin(ba - half + 2 * half * t) * spd);
+                        Main.projectile[p].active = false;
+                        NetMessage.SendData(28, -1, -1, null, p);
+                        if (needTrackChildren)
+                        {
+                            bool hit = !preset.子弹幕.仅命中敌怪触发 || IsEnemyNearby(pos, 60f);
+                            if (hit) SpawnChildrenAt(pos, owner, preset, aim);
+                        }
                     }
-                    else vel = childVel;
-
-                    int p = SpawnProjectile(positions[i].X, positions[i].Y, vel.X, vel.Y,
-                        cid, cdmg, owner, preset.子弹幕.持续时间帧, aim);
-                    if (p >= 0 && p < Main.maxProjectiles)
+                    else if (needTrackChildren)
                     {
-                        ApplyArea(positions[i], preset);
-                        if (preset.立即消失) { Main.projectile[p].active = false; NetMessage.SendData(28, -1, -1, null, p); }
+                        _trackedProjectiles[p] = new TrackedProjectile
+                        {
+                            Owner = owner,
+                            Preset = preset,
+                            AimAtEnemy = aim
+                        };
                     }
                 }
             }
@@ -277,7 +401,6 @@ namespace BarragePlugin
 
         private void ApplyArea(Vector2 pos, Preset p, int spawnId = 0, int spawnCnt = 0)
         {
-            // 范围伤害
             if (p.范围伤害 > 0 && p.伤害半径 > 0)
             {
                 foreach (var pl in TShock.Players)
@@ -291,8 +414,6 @@ namespace BarragePlugin
                         npc.StrikeNPC(p.范围伤害, 0f, 0);
                 }
             }
-
-            // Buff
             if (p.BuffID > 0 && p.Buff时长 > 0 && p.伤害半径 > 0)
             {
                 int ticks = p.Buff时长 * 60;
@@ -307,8 +428,6 @@ namespace BarragePlugin
                         npc.AddBuff(p.BuffID, ticks);
                 }
             }
-
-            // 召唤怪物
             int sid = spawnId > 0 ? spawnId : p.召唤怪物ID;
             int sc = spawnCnt > 0 ? spawnCnt : p.召唤总数;
             if (sid > 0 && sc > 0)
