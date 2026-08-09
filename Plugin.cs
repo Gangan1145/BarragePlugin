@@ -1,4 +1,3 @@
-using Terraria.ID;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -8,6 +7,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.ID;
 using TerrariaApi.Server;
 using TShockAPI;
 using TShockAPI.Hooks;
@@ -20,13 +20,13 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "配置文件驱动的弹幕系统。支持命中触发、武器弹幕作原始。";
-        public override Version Version => new(2026, 8, 9, 2);
+        public override Version Version => new(2026, 8, 9, 3);
 
         private ConfigManager _cfg = new();
         private BarrageGenerator _gen = null!;
         private ProjectileTracker _tracker = new();
 
-        // ★ 武器冷却：(玩家, 物品) 组合键，500ms
+        // 武器冷却：(玩家, 物品) 组合键，500ms
         private readonly ConcurrentDictionary<(int player, int item), DateTime> _weaponCd = new();
         private static readonly TimeSpan WeaponCdTime = TimeSpan.FromMilliseconds(500);
 
@@ -72,76 +72,66 @@ namespace BarragePlugin
             base.Dispose(disposing);
         }
 
-        #region 热重载（★ 改进：防抖 + 重试 + 详细日志）
-private void StartWatcher()
-{
-    try
-    {
-        string dir = Path.Combine("tshock", "BarragePlugin");
-        Directory.CreateDirectory(dir);
-
-        _watcher = new FileSystemWatcher(dir, "*.json")
+        #region 热重载
+        private void StartWatcher()
         {
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
-            EnableRaisingEvents = true
-        };
-        _watcher.Changed += OnFileChange;
-        _watcher.Created += OnFileChange;
-        _watcher.Renamed += OnFileChange; // ★ 某些编辑器用重命名实现原子写入
-        _watcher.Error += (_, e) =>
-        {
-            TShock.Log.ConsoleWarn($"[弹幕] 文件监控错误: {e.GetException().Message}");
-        };
-
-        _reloadTimer = new System.Timers.Timer(500) { AutoReset = false };
-        _reloadTimer.Elapsed += (_, _) =>
-        {
-            if (_reloading) return;
-            lock (_reloadLock)
+            try
             {
-                if (_reloading) return;
-                _reloading = true;
-                Main.QueueMainThreadAction(() =>
+                string dir = Path.Combine("tshock", "BarragePlugin");
+                Directory.CreateDirectory(dir);
+
+                _watcher = new FileSystemWatcher(dir, "*.json")
                 {
-                    try
-                    {
-                        if (_watcher != null) _watcher.EnableRaisingEvents = false;
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
+                    EnableRaisingEvents = true
+                };
+                _watcher.Changed += OnFileChange;
+                _watcher.Created += OnFileChange;
+                _watcher.Renamed += OnFileChange;
+                _watcher.Error += (_, e) =>
+                {
+                    TShock.Log.ConsoleWarn($"[弹幕] 文件监控错误: {e.GetException().Message}");
+                };
 
-                        // ★ 短暂延迟确保文件写入完毕
-                        Thread.Sleep(50);
-
-                        _cfg.LoadAll();
-                        _gen = new BarrageGenerator(_tracker);
-                        TShock.Log.ConsoleInfo("[弹幕] ✅ 配置已自动重载");
-                    }
-                    catch (Exception ex)
+                _reloadTimer = new System.Timers.Timer(500) { AutoReset = false };
+                _reloadTimer.Elapsed += (_, _) =>
+                {
+                    if (_reloading) return;
+                    lock (_reloadLock)
                     {
-                        TShock.Log.ConsoleError($"[弹幕] ❌ 热重载失败: {ex.Message}");
+                        if (_reloading) return;
+                        _reloading = true;
+                        Main.QueueMainThreadAction(() =>
+                        {
+                            try
+                            {
+                                if (_watcher != null) _watcher.EnableRaisingEvents = false;
+                                Thread.Sleep(50);
+                                _cfg.LoadAll();
+                                _gen = new BarrageGenerator(_tracker);
+                                TShock.Log.ConsoleInfo("[弹幕] ✅ 配置已自动重载");
+                            }
+                            catch (Exception ex) { TShock.Log.ConsoleError($"[弹幕] ❌ 热重载失败: {ex.Message}"); }
+                            finally
+                            {
+                                if (_watcher != null) _watcher.EnableRaisingEvents = true;
+                                _reloading = false;
+                            }
+                        });
                     }
-                    finally
-                    {
-                        if (_watcher != null) _watcher.EnableRaisingEvents = true;
-                        _reloading = false;
-                    }
-                });
+                };
+                TShock.Log.ConsoleInfo("[弹幕] 热重载已启动");
             }
-        };
-        TShock.Log.ConsoleInfo("[弹幕] 热重载已启动，监控配置文件变更...");
-    }
-    catch (Exception ex) { TShock.Log.ConsoleWarn($"[弹幕] 热重载不可用: {ex.Message}"); }
-}
+            catch (Exception ex) { TShock.Log.ConsoleWarn($"[弹幕] 热重载不可用: {ex.Message}"); }
+        }
 
-private void OnFileChange(object s, FileSystemEventArgs e)
-{
-    // ★ 防抖：每次文件变更重置定时器，500ms 内无新变更才触发重载
-    if (!_reloading)
-    {
-        _reloadTimer?.Stop();
-        _reloadTimer?.Start();
-    }
-}
-#endregion
+        private void OnFileChange(object s, FileSystemEventArgs e)
+        {
+            if (!_reloading) { _reloadTimer?.Stop(); _reloadTimer?.Start(); }
+        }
+
         private void StopWatcher() { _reloadTimer?.Dispose(); _watcher?.Dispose(); }
+        #endregion
 
         #region 命令
         private void HelpCmd(CommandArgs a) => a.Player.SendInfoMessage(
@@ -180,13 +170,21 @@ private void OnFileChange(object s, FileSystemEventArgs e)
         }
         #endregion
 
-        #region 武器效果（★ 多层过滤：钩爪 + 召唤物 + 杂项弹幕）
+        #region 武器效果（最终版：itemAnimation 精准过滤召唤物弹幕）
 private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
 {
     if (e.Player == null || !e.Player.Active) return;
 
-    // ★ 第一层：跳过插件自己生成的弹幕，防止递归触发
+    // 第一层：插件自己生成的弹幕（递归防护）
     if (e.Index >= 0 && _gen.IsPluginProjectile(e.Index)) return;
+
+    // 第二层：拦截钩爪（grapCount + aiStyle 双重保险）
+    if (e.Player.TPlayer.grapCount > 0) return;
+    if (e.Index >= 0 && e.Index < Main.maxProjectiles)
+    {
+        var proj = Main.projectile[e.Index];
+        if (proj.active && proj.aiStyle == 7) return;
+    }
 
     int item = e.Player.TPlayer.HeldItem?.type ?? 0;
     if (item <= 0) return;
@@ -196,37 +194,28 @@ private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
     var pre = _cfg.Presets.Get(fx.预设名);
     if (pre == null) return;
 
-    // ★★★ 第二层：排除钩爪弹幕 ★★★
-    // 使用 grapCount 判断玩家是否正在使用钩爪（不依赖弹幕 aiStyle 初始化时机）
-    if (e.Player.TPlayer.grapCount > 0)
-        return;
-
-    // 兜底：若弹幕已初始化，再检查一次 aiStyle
-    if (e.Index >= 0 && e.Index < Main.maxProjectiles)
-    {
-        var proj = Main.projectile[e.Index];
-        // aiStyle == 7 是钩爪；ProjAIStyleID.Hook 在泰拉瑞亚中就是 7
-        if (proj.active && proj.aiStyle == 7)
-            return;
-    }
-
-    // ★★★ 第三层：排除非手持物品发射的弹幕（召唤物AI攻击弹幕等）★★★
+    // ★★★ 第三层：精准过滤召唤物弹幕 ★★★
+    // 玩家主动攻击时 itemAnimation > 0，召唤物自动攻击时为 0
+    bool isPlayerAttacking = e.Player.TPlayer.itemAnimation > 0;
     int heldItemShoot = e.Player.TPlayer.HeldItem?.shoot ?? 0;
+
+    // 若武器有 shoot 值，且弹幕类型不匹配 → 非手持物品发射，跳过
     if (heldItemShoot > 0 && e.Type != heldItemShoot)
         return;
 
-    // ★★★ 第四层：若武器本身不发射弹幕（shoot == 0），
-    // 则任何非插件生成的 NewProjectile 事件都不是手持物品引起的，
-    // 直接跳过，防止召唤物/环境弹幕误触发。
-    if (heldItemShoot == 0)
+    // 若武器有 shoot 值且匹配，但玩家未在攻击 → 召唤物发射了相同ID弹幕，跳过
+    if (heldItemShoot > 0 && e.Type == heldItemShoot && !isPlayerAttacking)
         return;
 
+    // 若武器 shoot == 0（近战等），且玩家未在攻击 → 召唤物弹幕，跳过
+    if (heldItemShoot == 0 && !isPlayerAttacking)
+        return;
+
+    // ── 通过过滤，正常触发 ──
     var now = DateTime.UtcNow;
     var key = (e.Player.Index, item);
 
-    // ═══════════════════════════════════════
-    // 分支一：武器弹幕作原始模式
-    // ═══════════════════════════════════════
+    // 模式一：武器弹幕作原始
     if (fx.武器弹幕作原始)
     {
         _gen.TrackWeaponProjectile(e.Index, e.Player.Index, pre, fx.自动瞄准);
@@ -242,9 +231,7 @@ private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
         return;
     }
 
-    // ═══════════════════════════════════════
-    // 分支二：传统模式（插件生成合成弹幕）
-    // ═══════════════════════════════════════
+    // 模式二：传统合成弹幕
     if (_weaponCd.TryGetValue(key, out var last2) && (now - last2) < WeaponCdTime) return;
     if (Random.Shared.NextDouble() > fx.触发概率) return;
 
@@ -260,8 +247,6 @@ private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
         private void OnUpdate(EventArgs _)
         {
             var s = _cfg.Summons.Settings;
-
-            // ★ 每帧检查命中触发
             _gen.UpdateTrackedProjectiles();
 
             if (!s.启用) return;
@@ -276,9 +261,9 @@ private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
                 {
                     if (_projCounter >= MaxProjPerSec) return;
                     if (!proj.active) continue;
-                    var e = _cfg.Summons.GetEntry(proj.type);
-                    if (e == null) continue;
-                    FireMinion(pl.Index, proj, e);
+                    var entry = _cfg.Summons.GetEntry(proj.type);
+                    if (entry == null) continue;
+                    FireMinion(pl.Index, proj, entry);
                     if (++n >= 20) return;
                 }
             }
@@ -340,12 +325,8 @@ private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
             Interlocked.Increment(ref _projCounter);
         }
 
-        /// <summary>
-        /// ★ 为召唤物寻找最佳目标（包括假人）
-        /// </summary>
         private static int FindBestTargetForMinion(Projectile proj)
         {
-            // 优先使用 AI 内目标
             for (int i = 0; i < proj.ai.Length; i += 2)
             {
                 if (i + 1 < proj.ai.Length && proj.ai[i] >= 0 && proj.ai[i] < Main.maxNPCs)
@@ -353,22 +334,17 @@ private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
                     var n = Main.npc[(int)proj.ai[i]];
                     if (n.active && !n.immortal && !n.dontTakeDamage && n.life > 0)
                     {
-                        // ★ 假人是友好的但可攻击
-                        if (!n.friendly || n.type == NPCID.TargetDummy)
+                        if (!n.friendly || n.type == 488)
                             return (int)proj.ai[i];
                     }
                 }
             }
-            // 其次附近搜索
-            int nearest = -1;
-            float bestDist = 800f;
+            int nearest = -1; float bestDist = 800f;
             for (int i = 0; i < Main.maxNPCs; i++)
             {
                 var n = Main.npc[i];
                 if (!n.active || n.immortal || n.dontTakeDamage || n.life <= 0) continue;
-                // ★ 假人判断
-                if (n.friendly && n.type != NPCID.TargetDummy) continue;
-
+                if (n.friendly && n.type != 488) continue;
                 float d = Vector2.Distance(proj.Center, n.Center);
                 if (d < bestDist) { bestDist = d; nearest = i; }
             }

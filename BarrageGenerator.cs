@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Terraria;
-using Terraria.ID;
 using TShockAPI;
 
 namespace BarragePlugin
@@ -33,19 +32,19 @@ namespace BarragePlugin
         public bool IsPluginProjectile(int index) => _pluginProjectiles.Contains(index);
 
         /// <summary>
-        /// ★ 判断 NPC 是否为可攻击目标（包括假人 Target Dummy，ID 488）
+        /// 判断NPC是否为可攻击目标（包括假人 ID 488）
         /// </summary>
         private static bool IsValidTarget(NPC npc)
         {
             if (npc == null || !npc.active || npc.immortal || npc.dontTakeDamage || npc.life <= 0)
                 return false;
-            // 假人是友好的但可以被攻击，需要特殊处理
-            if (npc.friendly && npc.type != NPCID.TargetDummy)
+            // 假人是友好但可攻击的
+            if (npc.friendly && npc.type != 488)
                 return false;
             return true;
         }
 
-        /// <summary>寻找最近的有效攻击目标（包括假人）</summary>
+        /// <summary>寻找最近的有效攻击目标</summary>
         public static int FindBestTarget(Vector2 pos, TSPlayer? player = null, float range = 1000f)
         {
             int nearest = -1;
@@ -60,7 +59,7 @@ namespace BarragePlugin
             return nearest;
         }
 
-        /// <summary>判断指定位置附近是否有可攻击目标（包括假人）</summary>
+        /// <summary>判断指定位置附近是否有可攻击目标</summary>
         private static bool IsEnemyNearby(Vector2 pos, float radius = 60f)
         {
             for (int i = 0; i < Main.maxNPCs; i++)
@@ -408,9 +407,6 @@ namespace BarragePlugin
             return list;
         }
 
-        /// <summary>
-        /// ★ ApplyArea：范围伤害/Buff 现在也包含假人
-        /// </summary>
         private void ApplyArea(Vector2 pos, Preset p, int spawnId = 0, int spawnCnt = 0)
         {
             if (p.范围伤害 > 0 && p.伤害半径 > 0)
@@ -421,7 +417,6 @@ namespace BarragePlugin
                 for (int j = 0; j < Main.maxNPCs; j++)
                 {
                     var npc = Main.npc[j];
-                    // ★ 使用 IsValidTarget，包含假人
                     if (!IsValidTarget(npc)) continue;
                     if (Vector2.Distance(npc.Center, pos) <= p.伤害半径)
                         npc.StrikeNPC(p.范围伤害, 0f, 0);
@@ -436,7 +431,6 @@ namespace BarragePlugin
                 for (int j = 0; j < Main.maxNPCs; j++)
                 {
                     var npc = Main.npc[j];
-                    // ★ 使用 IsValidTarget，包含假人
                     if (!IsValidTarget(npc)) continue;
                     if (Vector2.Distance(npc.Center, pos) <= p.伤害半径)
                         npc.AddBuff(p.BuffID, ticks);
