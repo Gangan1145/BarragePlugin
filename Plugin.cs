@@ -19,7 +19,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "配置文件驱动的弹幕系统。支持命中触发、武器弹幕作原始。";
-        public override Version Version => new(2026, 8, 1, 1);
+        public override Version Version => new(2026, 8, 9, 1);
 
         private ConfigManager _cfg = new();
         private BarrageGenerator _gen = null!;
@@ -179,58 +179,81 @@ private void OnFileChange(object s, FileSystemEventArgs e)
         }
         #endregion
 
-        #region 武器效果（★ 核心改动：分支处理 + 递归过滤）
-        private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
+        #region 武器效果（★ 多层过滤：钩爪 + 召唤物 + 杂项弹幕）
+private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
+{
+    if (e.Player == null || !e.Player.Active) return;
+
+    // ★ 第一层：跳过插件自己生成的弹幕，防止递归触发
+    if (e.Index >= 0 && _gen.IsPluginProjectile(e.Index)) return;
+
+    int item = e.Player.TPlayer.HeldItem?.type ?? 0;
+    if (item <= 0) return;
+    var fx = _cfg.Weapons.Get(item);
+    if (fx == null) return;
+
+    var pre = _cfg.Presets.Get(fx.预设名);
+    if (pre == null) return;
+
+    // ★★★ 第二层：排除钩爪弹幕 ★★★
+    // 使用 grapCount 判断玩家是否正在使用钩爪（不依赖弹幕 aiStyle 初始化时机）
+    if (e.Player.TPlayer.grapCount > 0)
+        return;
+
+    // 兜底：若弹幕已初始化，再检查一次 aiStyle
+    if (e.Index >= 0 && e.Index < Main.maxProjectiles)
+    {
+        var proj = Main.projectile[e.Index];
+        // aiStyle == 7 是钩爪；ProjAIStyleID.Hook 在泰拉瑞亚中就是 7
+        if (proj.active && proj.aiStyle == 7)
+            return;
+    }
+
+    // ★★★ 第三层：排除非手持物品发射的弹幕（召唤物AI攻击弹幕等）★★★
+    int heldItemShoot = e.Player.TPlayer.HeldItem?.shoot ?? 0;
+    if (heldItemShoot > 0 && e.Type != heldItemShoot)
+        return;
+
+    // ★★★ 第四层：若武器本身不发射弹幕（shoot == 0），
+    // 则任何非插件生成的 NewProjectile 事件都不是手持物品引起的，
+    // 直接跳过，防止召唤物/环境弹幕误触发。
+    if (heldItemShoot == 0)
+        return;
+
+    var now = DateTime.UtcNow;
+    var key = (e.Player.Index, item);
+
+    // ═══════════════════════════════════════
+    // 分支一：武器弹幕作原始模式
+    // ═══════════════════════════════════════
+    if (fx.武器弹幕作原始)
+    {
+        _gen.TrackWeaponProjectile(e.Index, e.Player.Index, pre, fx.自动瞄准);
+
+        if (!_weaponCd.TryGetValue(key, out var last) || (now - last) >= WeaponCdTime)
         {
-            if (e.Player == null || !e.Player.Active) return;
-
-            // ★ 跳过插件自己生成的弹幕，防止递归触发
-            if (e.Index >= 0 && _gen.IsPluginProjectile(e.Index)) return;
-
-            int item = e.Player.TPlayer.HeldItem?.type ?? 0;
-            if (item <= 0) return;
-            var fx = _cfg.Weapons.Get(item);
-            if (fx == null) return;
-
-            var pre = _cfg.Presets.Get(fx.预设名);
-            if (pre == null) return;
-
-            var now = DateTime.UtcNow;
-            var key = (e.Player.Index, item);
-
-            // ═══════════════════════════════════════
-            // ★ 分支一：武器弹幕作原始模式
-            // ═══════════════════════════════════════
-            if (fx.武器弹幕作原始)
-            {
-                // 追踪武器弹幕（无冷却，所有弹幕都追踪）
-                _gen.TrackWeaponProjectile(e.Index, e.Player.Index, pre, fx.自动瞄准);
-
-                // 分裂弹仅触发一次（受冷却限制）
-                if (!_weaponCd.TryGetValue(key, out var last) || (now - last) >= WeaponCdTime)
-                {
-                    _weaponCd[key] = now;
-                    var projPos = e.Index >= 0 && e.Index < Main.maxProjectiles
-                        ? Main.projectile[e.Index].Center
-                        : e.Player.TPlayer.Center;
-                    _gen.TriggerSplit(projPos, e.Player.Index, pre, fx.自动瞄准, e.Player);
-                }
-                return; // 不生成合成原始弹幕
-            }
-
-            // ═══════════════════════════════════════
-            // ★ 分支二：传统模式（插件生成合成弹幕）
-            // ═══════════════════════════════════════
-            if (_weaponCd.TryGetValue(key, out var last2) && (now - last2) < WeaponCdTime) return;
-            if (Random.Shared.NextDouble() > fx.触发概率) return;
-
-            Vector2 c = e.Player.TPlayer.Center + new Vector2(fx.偏移X, fx.偏移Y);
-            if (fx.需要敌怪 && BarrageGenerator.FindBestTarget(c) == -1) return;
-
             _weaponCd[key] = now;
-            _gen.FirePreset(c, e.Player.Index, pre, fx.自动瞄准, e.Player);
+            var projPos = e.Index >= 0 && e.Index < Main.maxProjectiles
+                ? Main.projectile[e.Index].Center
+                : e.Player.TPlayer.Center;
+            _gen.TriggerSplit(projPos, e.Player.Index, pre, fx.自动瞄准, e.Player);
         }
-        #endregion
+        return;
+    }
+
+    // ═══════════════════════════════════════
+    // 分支二：传统模式（插件生成合成弹幕）
+    // ═══════════════════════════════════════
+    if (_weaponCd.TryGetValue(key, out var last2) && (now - last2) < WeaponCdTime) return;
+    if (Random.Shared.NextDouble() > fx.触发概率) return;
+
+    Vector2 c = e.Player.TPlayer.Center + new Vector2(fx.偏移X, fx.偏移Y);
+    if (fx.需要敌怪 && BarrageGenerator.FindBestTarget(c) == -1) return;
+
+    _weaponCd[key] = now;
+    _gen.FirePreset(c, e.Player.Index, pre, fx.自动瞄准, e.Player);
+}
+#endregion
 
         #region 召唤物
         private void OnUpdate(EventArgs _)
