@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.ID;
 using TShockAPI;
 
 namespace BarragePlugin
@@ -31,6 +32,20 @@ namespace BarragePlugin
 
         public bool IsPluginProjectile(int index) => _pluginProjectiles.Contains(index);
 
+        /// <summary>
+        /// ★ 判断 NPC 是否为可攻击目标（包括假人 Target Dummy，ID 488）
+        /// </summary>
+        private static bool IsValidTarget(NPC npc)
+        {
+            if (npc == null || !npc.active || npc.immortal || npc.dontTakeDamage || npc.life <= 0)
+                return false;
+            // 假人是友好的但可以被攻击，需要特殊处理
+            if (npc.friendly && npc.type != NPCID.TargetDummy)
+                return false;
+            return true;
+        }
+
+        /// <summary>寻找最近的有效攻击目标（包括假人）</summary>
         public static int FindBestTarget(Vector2 pos, TSPlayer? player = null, float range = 1000f)
         {
             int nearest = -1;
@@ -38,25 +53,27 @@ namespace BarragePlugin
             for (int i = 0; i < Main.maxNPCs; i++)
             {
                 var n = Main.npc[i];
-                if (n == null || !n.active || n.friendly || n.dontTakeDamage || n.immortal || n.life <= 0) continue;
+                if (!IsValidTarget(n)) continue;
                 float dist = Vector2.Distance(pos, n.Center);
                 if (dist < d) { d = dist; nearest = i; }
             }
             return nearest;
         }
 
+        /// <summary>判断指定位置附近是否有可攻击目标（包括假人）</summary>
         private static bool IsEnemyNearby(Vector2 pos, float radius = 60f)
         {
             for (int i = 0; i < Main.maxNPCs; i++)
             {
                 var n = Main.npc[i];
-                if (n.active && !n.friendly && !n.dontTakeDamage && !n.immortal && n.life > 0
-                    && Vector2.Distance(n.Center, pos) <= radius)
+                if (!IsValidTarget(n)) continue;
+                if (Vector2.Distance(n.Center, pos) <= radius)
                     return true;
             }
             return false;
         }
 
+        /// <summary>计算拦截预判方向</summary>
         private static Vector2 CalculateInterceptDirection(Vector2 pos, float speed, NPC npc)
         {
             Vector2 toTarget = npc.Center - pos;
@@ -115,7 +132,6 @@ namespace BarragePlugin
                 if (preset.发射原始) GenerateOriginal(center, owner, preset, aimAtEnemy, player);
             });
 
-            // 分裂弹（由原始弹幕直接触发的模式保留）
             bool split = preset.分裂.是否触发 && preset.分裂.分裂次数 > 0
                 && (preset.分裂.启用差度位 || preset.分裂.启用差度 || preset.分裂.启用差位);
             if (split)
@@ -160,7 +176,6 @@ namespace BarragePlugin
                 type, damage, owner, durationFrames, false);
         }
 
-        // ── 核心更新（子弹幕命中触发）──
         public void UpdateTrackedProjectiles()
         {
             var deadPluginProjs = new List<int>();
@@ -221,7 +236,6 @@ namespace BarragePlugin
             int cdmg = preset.子弹幕.伤害 > 0 ? preset.子弹幕.伤害 : preset.原始.伤害;
             int cid = preset.子弹幕.子弹幕ID > 0 ? preset.子弹幕.子弹幕ID : preset.原始.弹幕ID;
 
-            // 子弹幕自动瞄准：需要全局瞄准 + 子弹幕自身开关
             bool useChildAim = aimAtEnemy && preset.子弹幕.自动瞄准;
             if (useChildAim)
             {
@@ -266,8 +280,6 @@ namespace BarragePlugin
             var capParents = parents.ToList();
             var capPreset = preset;
             int capOwner = owner;
-
-            // 分裂弹自动瞄准开关（独立，不依赖全局 aim，避免因全局瞄准而强制追踪）
             bool splitAim = capPreset.分裂.自动瞄准;
 
             var tcs = new TaskCompletionSource<List<Vector2>>();
@@ -281,10 +293,8 @@ namespace BarragePlugin
 
                     void HandleSplit(Vector2 spawn, float svx, float svy)
                     {
-                        // 直接传入分裂弹的自动瞄准开关，SpawnProjectile 内部会完成追踪
                         int p = SpawnProjectile(spawn.X, spawn.Y, svx, svy,
                             splitProjID, capPreset.原始.伤害, capOwner, dur, splitAim);
-
                         if (p >= 0 && p < Main.maxProjectiles)
                         {
                             ApplyArea(spawn, capPreset);
@@ -293,7 +303,6 @@ namespace BarragePlugin
                         }
                     }
 
-                    // 差度位 / 差度 / 差位逻辑保持不变
                     if (capPreset.分裂.启用差度位 && capPreset.分裂.差度位射数 > 0 && capPreset.分裂.差度位半径 > 0)
                         foreach (var pos in capParents)
                             for (int i = 0; i < capPreset.分裂.差度位射数; i++)
@@ -399,6 +408,9 @@ namespace BarragePlugin
             return list;
         }
 
+        /// <summary>
+        /// ★ ApplyArea：范围伤害/Buff 现在也包含假人
+        /// </summary>
         private void ApplyArea(Vector2 pos, Preset p, int spawnId = 0, int spawnCnt = 0)
         {
             if (p.范围伤害 > 0 && p.伤害半径 > 0)
@@ -409,8 +421,9 @@ namespace BarragePlugin
                 for (int j = 0; j < Main.maxNPCs; j++)
                 {
                     var npc = Main.npc[j];
-                    if (npc.active && !npc.friendly && !npc.immortal && !npc.dontTakeDamage && npc.life > 0
-                        && Vector2.Distance(npc.Center, pos) <= p.伤害半径)
+                    // ★ 使用 IsValidTarget，包含假人
+                    if (!IsValidTarget(npc)) continue;
+                    if (Vector2.Distance(npc.Center, pos) <= p.伤害半径)
                         npc.StrikeNPC(p.范围伤害, 0f, 0);
                 }
             }
@@ -423,8 +436,9 @@ namespace BarragePlugin
                 for (int j = 0; j < Main.maxNPCs; j++)
                 {
                     var npc = Main.npc[j];
-                    if (npc.active && !npc.friendly && !npc.immortal && !npc.dontTakeDamage
-                        && Vector2.Distance(npc.Center, pos) <= p.伤害半径)
+                    // ★ 使用 IsValidTarget，包含假人
+                    if (!IsValidTarget(npc)) continue;
+                    if (Vector2.Distance(npc.Center, pos) <= p.伤害半径)
                         npc.AddBuff(p.BuffID, ticks);
                 }
             }

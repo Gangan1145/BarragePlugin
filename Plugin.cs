@@ -1,3 +1,4 @@
+using Terraria.ID;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -19,7 +20,7 @@ namespace BarragePlugin
         public override string Name => "弹幕释放器";
         public override string Author => "淦";
         public override string Description => "配置文件驱动的弹幕系统。支持命中触发、武器弹幕作原始。";
-        public override Version Version => new(2026, 8, 9, 1);
+        public override Version Version => new(2026, 8, 9, 2);
 
         private ConfigManager _cfg = new();
         private BarrageGenerator _gen = null!;
@@ -339,20 +340,35 @@ private void OnWeaponFire(object? s, GetDataHandlers.NewProjectileEventArgs e)
             Interlocked.Increment(ref _projCounter);
         }
 
+        /// <summary>
+        /// ★ 为召唤物寻找最佳目标（包括假人）
+        /// </summary>
         private static int FindBestTargetForMinion(Projectile proj)
         {
+            // 优先使用 AI 内目标
             for (int i = 0; i < proj.ai.Length; i += 2)
+            {
                 if (i + 1 < proj.ai.Length && proj.ai[i] >= 0 && proj.ai[i] < Main.maxNPCs)
                 {
                     var n = Main.npc[(int)proj.ai[i]];
-                    if (n.active && !n.friendly && !n.immortal && !n.dontTakeDamage && n.life > 0)
-                        return (int)proj.ai[i];
+                    if (n.active && !n.immortal && !n.dontTakeDamage && n.life > 0)
+                    {
+                        // ★ 假人是友好的但可攻击
+                        if (!n.friendly || n.type == NPCID.TargetDummy)
+                            return (int)proj.ai[i];
+                    }
                 }
-            int nearest = -1; float bestDist = 800f;
+            }
+            // 其次附近搜索
+            int nearest = -1;
+            float bestDist = 800f;
             for (int i = 0; i < Main.maxNPCs; i++)
             {
                 var n = Main.npc[i];
-                if (!n.active || n.friendly || n.immortal || n.dontTakeDamage || n.life <= 0) continue;
+                if (!n.active || n.immortal || n.dontTakeDamage || n.life <= 0) continue;
+                // ★ 假人判断
+                if (n.friendly && n.type != NPCID.TargetDummy) continue;
+
                 float d = Vector2.Distance(proj.Center, n.Center);
                 if (d < bestDist) { bestDist = d; nearest = i; }
             }
